@@ -277,6 +277,82 @@ def test_cli_applies_config_from_input_json(monkeypatch, capsys):
     assert "0.75 rental haircut" in captured.out
 
 
+@pytest.mark.parametrize("output_option", ["--html", "--json"])
+def test_cli_creates_output_parent_directories(tmp_path, monkeypatch, output_option):
+    input_path = tmp_path / "input.json"
+    input_path.write_text(json.dumps({
+        "income_items": [{"type": "base", "amount": "60000", "frequency": "annual"}]
+    }), encoding="utf-8")
+    output_path = tmp_path / "nested" / "reports" / "report.out"
+    monkeypatch.setattr(sys, "argv", [
+        "income-tool", "--input", str(input_path), output_option, str(output_path),
+    ])
+
+    assert cli_main() == 0
+    assert output_path.is_file()
+
+
+@pytest.mark.parametrize("output_option", ["--html", "--json"])
+def test_cli_output_path_is_directory_fails_cleanly(tmp_path, monkeypatch, capsys, output_option):
+    input_path = tmp_path / "input.json"
+    input_path.write_text(json.dumps({
+        "income_items": [{"type": "base", "amount": "60000", "frequency": "annual"}]
+    }), encoding="utf-8")
+    output_path = tmp_path / "output-directory"
+    output_path.mkdir()
+    monkeypatch.setattr(sys, "argv", [
+        "income-tool", "--input", str(input_path), output_option, str(output_path),
+    ])
+
+    assert cli_main() != 0
+    captured = capsys.readouterr()
+    assert f"Could not write {output_path}:" in captured.err
+    assert "Close the file if it is open elsewhere, or choose another path." in captured.err
+    assert "Traceback" not in captured.err
+
+
+@pytest.mark.parametrize("output_option", ["--html", "--json"])
+def test_cli_permission_error_fails_cleanly(tmp_path, monkeypatch, capsys, output_option):
+    input_path = tmp_path / "input.json"
+    input_path.write_text(json.dumps({
+        "income_items": [{"type": "base", "amount": "60000", "frequency": "annual"}]
+    }), encoding="utf-8")
+    output_path = tmp_path / "protected" / "report.out"
+    original_write_text = Path.write_text
+
+    def deny_output_write(path, data, *args, **kwargs):
+        if path == output_path:
+            raise PermissionError("access denied")
+        return original_write_text(path, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", deny_output_write)
+    monkeypatch.setattr(sys, "argv", [
+        "income-tool", "--input", str(input_path), output_option, str(output_path),
+    ])
+
+    assert cli_main() != 0
+    captured = capsys.readouterr()
+    assert f"Could not write {output_path}: access denied." in captured.err
+    assert "Close the file if it is open elsewhere, or choose another path." in captured.err
+    assert "Traceback" not in captured.err
+
+
+@pytest.mark.parametrize("input_content,expected_message", [
+    (None, "Could not read input file"),
+    ("{ malformed json", "Invalid JSON in"),
+])
+def test_cli_input_read_errors_are_clear(tmp_path, monkeypatch, capsys, input_content, expected_message):
+    input_path = tmp_path / "input.json"
+    if input_content is not None:
+        input_path.write_text(input_content, encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["income-tool", "--input", str(input_path)])
+
+    assert cli_main() == 2
+    captured = capsys.readouterr()
+    assert expected_message in captured.err
+    assert "Traceback" not in captured.err
+
+
 def test_pdf_extraction_failure_has_clear_manual_entry_fallback(tmp_path, monkeypatch, capsys):
     bad_pdf = tmp_path / "not-a-pdf.pdf"
     bad_pdf.write_text("not a PDF", encoding="utf-8")
@@ -361,6 +437,23 @@ def test_pdf_failure_can_fall_back_to_manual_json(tmp_path, monkeypatch, capsys)
     captured = capsys.readouterr()
     assert "Falling back to manual input" in captured.err
     assert "$5,000.00" in captured.out
+    assert "Traceback" not in captured.err
+
+
+def test_pdf_and_missing_manual_fallback_report_clear_read_error(tmp_path, monkeypatch, capsys):
+    bad_pdf = tmp_path / "not-a-pdf.pdf"
+    bad_pdf.write_text("not a PDF", encoding="utf-8")
+    missing_input = tmp_path / "missing.json"
+    monkeypatch.setattr(sys, "argv", [
+        "income-tool", "--pdf", str(bad_pdf), "--input", str(missing_input),
+    ])
+
+    assert cli_main() == 2
+    captured = capsys.readouterr()
+    assert "PDF extraction failed:" in captured.err
+    assert f"Falling back to manual input: {missing_input}" in captured.err
+    assert f"Could not read input file '{missing_input}':" in captured.err
+    assert "Traceback" not in captured.err
 
 
 def test_config_rejects_out_of_range_rental_haircut():

@@ -8,6 +8,22 @@ from .models import ValidationFailed
 from .pdf_extract import PDFExtractionError, extract_pdfs
 
 
+def _write_output(path: str, content: str) -> bool:
+    try:
+        output_path = Path(path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(content, encoding="utf-8")
+    except OSError as exc:
+        reason = str(exc).replace("\r", " ").replace("\n", " ")
+        print(
+            f"Could not write {path}: {reason}. "
+            "Close the file if it is open elsewhere, or choose another path.",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Loan Income Qualification Tool")
     parser.add_argument("--input", help="Path to input JSON (also used as PDF extraction fallback)")
@@ -32,27 +48,31 @@ def main() -> int:
         if data is None:
             if not args.input:
                 return 2
-            data = json.loads(Path(args.input).read_text(encoding="utf-8-sig"))
+            try:
+                input_text = Path(args.input).read_text(encoding="utf-8-sig")
+            except OSError as exc:
+                print(f"Could not read input file '{args.input}': {exc}", file=sys.stderr)
+                return 2
+            try:
+                data = json.loads(input_text)
+            except json.JSONDecodeError as exc:
+                print(f"Invalid JSON in '{args.input}': {exc.msg}", file=sys.stderr)
+                return 2
         input_config = data.get("config") if isinstance(data, dict) else None
         result = qualify(data, config=input_config)
-    except json.JSONDecodeError as exc:
-        print(f"Invalid JSON: {exc.msg}", file=sys.stderr)
-        return 2
-    except OSError as exc:
-        print(f"Could not read input file: {exc}", file=sys.stderr)
-        return 2
     except ValidationFailed as exc:
         print("Validation failed:", file=sys.stderr)
         for error in exc.errors:
             print(f"- {error['field']}: {error['message']}", file=sys.stderr)
         return 2
+    except OSError as exc:
+        print(f"Could not complete qualification: {exc}", file=sys.stderr)
+        return 2
     print(result.to_text())
-    if args.html:
-        Path(args.html).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.html).write_text(result.to_html(), encoding="utf-8")
-    if args.json_output:
-        Path(args.json_output).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.json_output).write_text(result.to_json(), encoding="utf-8")
+    if args.html and not _write_output(args.html, result.to_html()):
+        return 1
+    if args.json_output and not _write_output(args.json_output, result.to_json()):
+        return 1
     return 0
 
 
