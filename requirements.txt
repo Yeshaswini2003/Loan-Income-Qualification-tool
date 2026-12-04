@@ -1,0 +1,3 @@
+pytest
+openpyxl
+jinja2
