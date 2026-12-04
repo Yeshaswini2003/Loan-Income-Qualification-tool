@@ -154,6 +154,10 @@ def test_no_base_pay_skips_benchmark_comparison(benchmark_csv):
     } for flag in result.flags)
     assert "No base pay to compare" in result.to_text()
     assert "No base pay to compare" in result.to_html()
+    assert "DTI: 0.00% (no debts listed)" in result.to_text()
+    assert "0.00% (no debts listed)</strong>" in result.to_html()
+    assert "Review reason: WARN: 0; HIGH: 0." in result.to_text()
+    assert "Review reason: WARN: 0; HIGH: 0." in result.to_html()
 
 
 def test_every_example_has_exact_expected_flags_and_status():
@@ -253,6 +257,13 @@ def test_text_and_html_reports_include_dti_and_benchmark(benchmark_csv):
     assert "$50,000" in text
     assert "$100,000" in text
     assert "$150,000" in text
+    assert "Applicant annual base pay: $100,000.00" in text
+    assert (
+        "Relative to percentiles: above 10th percentile ($50,000); "
+        "at median ($100,000); below 90th percentile ($150,000)."
+    ) in text
+    assert "24-month average" in text
+    assert "only the most recent year is used, divided by 12" in text
     html = result.to_html()
     assert "Applicant: Test" in html
     assert "Job: Analyst" in html
@@ -261,5 +272,22 @@ def test_text_and_html_reports_include_dti_and_benchmark(benchmark_csv):
     assert "$50,000" in html
     assert "$100,000" in html
     assert "$150,000" in html
+    assert "Applicant annual base pay: $100,000.00" in html
+    assert (
+        "Relative to percentiles: above 10th percentile ($50,000); "
+        "at median ($100,000); below 90th percentile ($150,000)."
+    ) in html
+    assert "24-month average" in html
+    assert "only the most recent year is used, divided by 12" in html
     assert "BLS OEWS" in html
     assert "DTI:" in html
+
+
+def test_review_reason_lists_warn_and_high_counts_and_codes(benchmark_csv):
+    payload = base_applicant()
+    payload["income_items"] = [{"type": "base", "amount": 40000, "frequency": "annual"}]
+    payload["debts"] = [{"name": "Loan", "monthly_payment": 2000}]
+    result = qualify(payload, benchmarks_path=benchmark_csv)
+    summary = "Review reason: WARN: 1 [LOW_VS_P10]; HIGH: 1 [HIGH_DTI]."
+    assert summary in result.to_text()
+    assert summary in result.to_html()

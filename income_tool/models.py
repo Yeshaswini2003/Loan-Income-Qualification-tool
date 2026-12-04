@@ -3,7 +3,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import Optional
 
-from .conversion import format_benchmark_money
+from .conversion import format_benchmark_money, format_money
 
 
 class Severity(str, Enum):
@@ -76,6 +76,7 @@ class QualificationResult:
     applicant_name: str = ""
     job_title: str = ""
     state: str = ""
+    debts_listed: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -92,11 +93,79 @@ class QualificationResult:
                 "job_title": self.job_title,
                 "state": self.state,
             },
+            "debts_listed": self.debts_listed,
         }
 
     def to_json(self) -> str:
         import json
         return json.dumps(self.to_dict(), indent=2)
+
+    def dti_display(self) -> str:
+        if self.dti is None:
+            return "N/A"
+        display = f"{self.dti:.2%}"
+        if self.dti == 0 and not self.debts_listed:
+            return f"{display} (no debts listed)"
+        return display
+
+    def review_reason(self) -> str:
+        summaries = []
+        for severity in (Severity.WARN, Severity.HIGH):
+            codes = [flag.code for flag in self.flags if flag.severity == severity]
+            summary = f"{severity.value}: {len(codes)}"
+            if codes:
+                summary += f" [{', '.join(codes)}]"
+            summaries.append(summary)
+        return f"Review reason: {'; '.join(summaries)}."
+
+    def benchmark_report_lines(self) -> list[str]:
+        if not isinstance(self.benchmark, dict):
+            return ["Benchmark unavailable."]
+        if self.benchmark.get("status") == "not_applicable":
+            return [str(self.benchmark.get("reason", "No base pay to compare"))]
+
+        annual_base_pay = self.benchmark.get("annual_base_pay")
+        lines = []
+        if annual_base_pay is not None:
+            base_pay = Decimal(str(annual_base_pay))
+            lines.append(f"Applicant annual base pay: {format_money(base_pay)}")
+            if self.benchmark.get("status") == "available":
+                comparisons = (
+                    ("a_pct10", "10th percentile"),
+                    ("a_median", "median"),
+                    ("a_pct90", "90th percentile"),
+                )
+                positions = []
+                for field, label in comparisons:
+                    value = self.benchmark.get(field)
+                    if value is None:
+                        if field == "a_pct90" and self.benchmark.get("top_coded_pct90"):
+                            positions.append("90th percentile is top-coded")
+                        else:
+                            positions.append(f"{label} unavailable")
+                        continue
+                    percentile = Decimal(str(value))
+                    if base_pay < percentile:
+                        relation = "below"
+                    elif base_pay > percentile:
+                        relation = "above"
+                    else:
+                        relation = "at"
+                    positions.append(
+                        f"{relation} {label} ({format_benchmark_money(str(value))})"
+                    )
+                lines.append(f"Relative to percentiles: {'; '.join(positions)}.")
+            else:
+                lines.append("Relative to percentiles: unavailable (benchmark unavailable).")
+
+        if self.benchmark.get("status") == "available":
+            lines.append(
+                f"Source: BLS OEWS {self.benchmark.get('data_year', 'Unavailable')}; "
+                f"geographic level: {self.benchmark.get('geographic_level', 'Unavailable')}."
+            )
+        else:
+            lines.append(f"Benchmark unavailable: {self.benchmark.get('reason', 'No benchmark data.')}")
+        return lines
 
     def to_text(self) -> str:
         lines = [
@@ -105,12 +174,10 @@ class QualificationResult:
             f"Job: {self.job_title or 'Not provided'}",
             f"State: {self.state or 'Not provided'}",
             f"Status: {self.status}",
+            self.review_reason(),
             f"Qualifying monthly income: ${self.total_monthly_income:,.2f}",
+            f"DTI: {self.dti_display()}",
         ]
-        if self.dti is not None:
-            lines.append(f"DTI: {self.dti:.2%}")
-        else:
-            lines.append("DTI: N/A")
         for flag in self.flags:
             lines.append(f"{flag.severity.value} [{flag.code}] {flag.message}")
         lines.append("")
@@ -122,19 +189,12 @@ class QualificationResult:
             label = self.benchmark.get("occupation_title") or self.job_title or "Occupation unavailable"
             area = self.benchmark.get("area") or self.state or "Location unavailable"
             lines.append(f"Benchmark: {label} - {area}")
-            if self.benchmark.get("status") == "not_applicable":
-                lines.append(f"- {self.benchmark.get('reason', 'No base pay to compare')}")
-            elif self.benchmark.get("status") == "available":
-                lines.append(
-                    f"- BLS OEWS 2025; geographic level: {self.benchmark.get('geographic_level', 'Unavailable')}"
-                )
-                lines.append(f"- 10th percentile: {format_benchmark_money(self.benchmark.get('a_pct10'))}")
-                lines.append(f"- Median: {format_benchmark_money(self.benchmark.get('a_median'))}")
-                lines.append(f"- 90th percentile: {format_benchmark_money(self.benchmark.get('a_pct90'))}")
-            else:
-                lines.append(f"- Unavailable: {self.benchmark.get('reason', 'No benchmark data.')}")
+            lines.extend(f"- {line}" for line in self.benchmark_report_lines())
         if self.rounding_note:
             lines.append(self.rounding_note)
+        lines.append("")
+        lines.append("Assumptions:")
+        lines.extend(f"- {assumption}" for assumption in self.assumptions)
         return "\n".join(lines)
 
     def to_html(self) -> str:

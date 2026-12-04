@@ -1,7 +1,5 @@
 from html import escape
 
-from .conversion import format_benchmark_money
-
 
 def to_html(result) -> str:
     flag_rows = "".join(
@@ -16,24 +14,19 @@ def to_html(result) -> str:
     )
     assumption_rows = "".join(f"<li>{escape(value)}</li>" for value in result.assumptions)
     rounding = f"<p>{escape(result.rounding_note)}</p>" if result.rounding_note else ""
-    dti_text = "N/A" if result.dti is None else f"{result.dti:.2%}"
+    benchmark_lines = result.benchmark_report_lines()
+    benchmark_details = "".join(
+        f"<p>{escape(line)}</p>" for line in benchmark_lines
+    )
     if isinstance(result.benchmark, dict):
         label = result.benchmark.get("occupation_title") or result.job_title or "Occupation unavailable"
         area = result.benchmark.get("area") or result.state or "Location unavailable"
         benchmark_heading = f"{escape(str(label))} - {escape(str(area))}"
         if result.benchmark.get("status") == "not_applicable":
-            benchmark_html = f"<p>{escape(str(result.benchmark.get('reason', 'No base pay to compare')))}</p>"
-        elif result.benchmark.get("status") == "available":
-            benchmark_html = (
-                f"<p>Source: BLS OEWS 2025 | Geographic level: "
-                f"{escape(str(result.benchmark.get('geographic_level', 'Unavailable')))}</p>"
-                f"<p>10th percentile: {format_benchmark_money(result.benchmark.get('a_pct10'))} | "
-                f"Median: {format_benchmark_money(result.benchmark.get('a_median'))} | "
-                f"90th percentile: {format_benchmark_money(result.benchmark.get('a_pct90'))}</p>"
-            )
-        else:
-            benchmark_html = f"<p>Benchmark unavailable: {escape(str(result.benchmark.get('reason', 'No benchmark data.')))}</p>"
+            benchmark_heading = f"{benchmark_heading} (not applicable)"
+        elif result.benchmark.get("status") != "available":
             benchmark_heading = f"{benchmark_heading} (unavailable)"
+        benchmark_html = benchmark_details
     else:
         benchmark_heading = "Occupation unavailable"
         benchmark_html = "<p>Benchmark unavailable.</p>"
@@ -45,7 +38,8 @@ def to_html(result) -> str:
 <p>Job: {escape(result.job_title or 'Not provided')}</p>
 <p>State: {escape(result.state or 'Not provided')}</p>
 <p>Status: <strong>{escape(result.status)}</strong></p>
-<p class="big">${result.total_monthly_income:,.2f}/month</p><p>DTI: <strong>{dti_text}</strong></p>
+<p>{escape(result.review_reason())}</p>
+<p class="big">${result.total_monthly_income:,.2f}/month</p><p>DTI: <strong>{escape(result.dti_display())}</strong></p>
 <h2>Flags</h2><table><tr><th>Severity</th><th>Code</th><th>Reason</th></tr>{flag_rows}</table>
 <h2>Income Items</h2><table><tr><th>Type</th><th>Monthly</th><th>Formula</th></tr>{item_rows}</table>
 <h2>Benchmark: {benchmark_heading}</h2>{benchmark_html}

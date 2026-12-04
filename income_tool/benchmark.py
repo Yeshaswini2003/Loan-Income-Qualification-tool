@@ -69,6 +69,7 @@ def benchmark_check(applicant: dict, annual_base_pay: Decimal, benchmarks_path: 
             "reason": "SOC code and state are required for a benchmark.",
             "occupation_title": occupation_title,
             "area": state or "Unavailable",
+            "annual_base_pay": str(annual_base_pay),
         }, []
 
     lookup = load_lookup(benchmarks_path)
@@ -78,6 +79,7 @@ def benchmark_check(applicant: dict, annual_base_pay: Decimal, benchmarks_path: 
             "reason": f"Benchmark file '{benchmarks_path}' is unavailable.",
             "occupation_title": occupation_title,
             "area": state,
+            "annual_base_pay": str(annual_base_pay),
         }, []
 
     key = (soc, normalize_state_name(state))
@@ -93,6 +95,7 @@ def benchmark_check(applicant: dict, annual_base_pay: Decimal, benchmarks_path: 
             "geographic_level": level,
             "occupation_title": occupation_title,
             "area": state,
+            "annual_base_pay": str(annual_base_pay),
         }, []
 
     result = {

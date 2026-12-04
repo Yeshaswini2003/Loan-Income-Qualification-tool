@@ -128,6 +128,7 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
     debts = applicant.get("debts", [])
     if debts is None:
         debts = []
+    debts_listed = bool(debts)
     if not isinstance(debts, list):
         errors.append({"field": "debts", "message": "must be a list"})
     else:
@@ -183,6 +184,8 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
         "52 weeks per year.",
         "Rental income is not automatically haircut (rental_haircut defaults to 1.00).",
         "Money is calculated with Decimal values and rounded once at the final displayed output.",
+        "Overtime, bonus, and commission with two annual history values use their 24-month average; one year is divided by 12, and no history uses the stated amount and frequency.",
+        "When the most recent variable-income year is lower than the prior year, only the most recent year is used, divided by 12.",
     ]
     return QualificationResult(
         items=item_results,
@@ -196,4 +199,5 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
         applicant_name=str(applicant_details.get("name", "")),
         job_title=str(applicant_details.get("job_title", "")),
         state=str(applicant_details.get("state", "")),
+        debts_listed=debts_listed,
     )
