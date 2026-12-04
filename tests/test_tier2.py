@@ -1,4 +1,5 @@
 import csv
+import json
 from decimal import Decimal
 from pathlib import Path
 
@@ -28,6 +29,10 @@ def test_variable_declining_uses_recent_year():
     assert result.total_monthly_income == Decimal("500.00")
     assert any(flag.code == "DECLINING_INCOME" for flag in result.flags)
     assert result.status == "REVIEW"
+    assert result.items[0].formula == (
+        "Most recent year $6,000.00 is lower than prior year $9,000.00, "
+        "so the 24-month average is not used: $6,000.00 / 12 months = $500.00/mo"
+    )
 
 
 def test_variable_equal_history_uses_average():
@@ -123,6 +128,36 @@ def test_benchmark_low(benchmark_csv):
     assert any(flag.code == "LOW_VS_P10" for flag in result.flags)
 
 
+def test_no_base_pay_skips_benchmark_comparison(benchmark_csv):
+    payload = base_applicant()
+    payload["income_items"] = [{"type": "rental", "amount": 2000, "frequency": "monthly"}]
+    result = qualify(payload, benchmarks_path=benchmark_csv)
+
+    assert result.benchmark["status"] == "not_applicable"
+    assert result.benchmark["reason"] == "No base pay to compare"
+    assert not any(flag.code in {
+        "LOW_VS_P10", "HIGH_VS_P90", "EXTREME_VS_MEDIAN",
+    } for flag in result.flags)
+    assert "No base pay to compare" in result.to_text()
+    assert "No base pay to compare" in result.to_html()
+
+
+@pytest.mark.parametrize(
+    ("example_name", "expected_flags"),
+    [
+        ("declining_bonus.json", {"DECLINING_INCOME"}),
+        ("benchmark_low.json", {"LOW_VS_P10"}),
+        ("benchmark_high.json", {"HIGH_VS_P90"}),
+        ("benchmark_extreme.json", {"HIGH_VS_P90", "EXTREME_VS_MEDIAN"}),
+    ],
+)
+def test_benchmark_examples_emit_only_expected_flags(example_name, expected_flags):
+    with Path("examples", example_name).open(encoding="utf-8-sig") as handle:
+        payload = json.load(handle)
+    result = qualify(payload)
+    assert {flag.code for flag in result.flags} == expected_flags
+
+
 @pytest.mark.parametrize("state", ["California", "CA", "  cA  ", "  cALIFORNIA  "])
 def test_benchmark_accepts_state_name_or_abbreviation(benchmark_csv, state):
     payload = base_applicant()
@@ -189,8 +224,22 @@ def test_text_and_html_reports_include_dti_and_benchmark(benchmark_csv):
     payload["income_items"] = [{"type": "base", "amount": 100000, "frequency": "annual"}]
     payload["debts"] = [{"name": "Loan", "monthly_payment": 3000}]
     result = qualify(payload, benchmarks_path=benchmark_csv)
-    assert "DTI:" in result.to_text()
-    assert "Benchmark:" in result.to_text()
+    text = result.to_text()
+    assert "Applicant: Test" in text
+    assert "Job: Analyst" in text
+    assert "State: California" in text
+    assert "DTI:" in text
+    assert "Benchmark: Fake Analyst - California" in text
+    assert "$50,000" in text
+    assert "$100,000" in text
+    assert "$150,000" in text
     html = result.to_html()
+    assert "Applicant: Test" in html
+    assert "Job: Analyst" in html
+    assert "State: California" in html
+    assert "Fake Analyst - California" in html
+    assert "$50,000" in html
+    assert "$100,000" in html
+    assert "$150,000" in html
     assert "BLS OEWS" in html
     assert "DTI:" in html

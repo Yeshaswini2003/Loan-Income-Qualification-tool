@@ -49,6 +49,8 @@ def load_lookup(path: str) -> dict[tuple[str, str], dict[str, Optional[Decimal]]
                 except Exception:
                     return None
             lookup[(soc, area)] = {
+                "occupation_title": (row.get("occupation_title") or "").strip(),
+                "area": (row.get("area") or "").strip(),
                 "p10": amount("a_pct10"),
                 "median": amount("a_median"),
                 "p90": amount("a_pct90"),
@@ -60,12 +62,23 @@ def load_lookup(path: str) -> dict[tuple[str, str], dict[str, Optional[Decimal]]
 def benchmark_check(applicant: dict, annual_base_pay: Decimal, benchmarks_path: str) -> tuple[object, list[Flag]]:
     soc = str(applicant.get("soc_code", "")).strip()
     state = str(applicant.get("state", "")).strip()
+    occupation_title = str(applicant.get("job_title", "")).strip()
     if not soc or not state:
-        return {"status": "unavailable", "reason": "SOC code and state are required for a benchmark."}, []
+        return {
+            "status": "unavailable",
+            "reason": "SOC code and state are required for a benchmark.",
+            "occupation_title": occupation_title,
+            "area": state or "Unavailable",
+        }, []
 
     lookup = load_lookup(benchmarks_path)
     if not lookup:
-        return {"status": "unavailable", "reason": f"Benchmark file '{benchmarks_path}' is unavailable."}, []
+        return {
+            "status": "unavailable",
+            "reason": f"Benchmark file '{benchmarks_path}' is unavailable.",
+            "occupation_title": occupation_title,
+            "area": state,
+        }, []
 
     key = (soc, normalize_state_name(state))
     row = lookup.get(key)
@@ -78,6 +91,8 @@ def benchmark_check(applicant: dict, annual_base_pay: Decimal, benchmarks_path: 
             "status": "unavailable",
             "reason": f"No exact state row or national fallback for SOC {soc}.",
             "geographic_level": level,
+            "occupation_title": occupation_title,
+            "area": state,
         }, []
 
     result = {
@@ -85,6 +100,8 @@ def benchmark_check(applicant: dict, annual_base_pay: Decimal, benchmarks_path: 
         "source": "BLS OEWS",
         "data_year": "2025",
         "geographic_level": level,
+        "occupation_title": row["occupation_title"] or occupation_title,
+        "area": row["area"],
         "annual_base_pay": str(annual_base_pay),
         "a_pct10": None if row["p10"] is None else str(row["p10"]),
         "a_median": None if row["median"] is None else str(row["median"]),

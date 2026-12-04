@@ -3,6 +3,8 @@ from decimal import Decimal
 from enum import Enum
 from typing import Optional
 
+from .conversion import format_benchmark_money
+
 
 class Severity(str, Enum):
     INFO = "INFO"
@@ -71,6 +73,9 @@ class QualificationResult:
     status: str = "OK"
     assumptions: list[str] = field(default_factory=list)
     rounding_note: Optional[str] = None
+    applicant_name: str = ""
+    job_title: str = ""
+    state: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -82,6 +87,11 @@ class QualificationResult:
             "status": self.status,
             "assumptions": self.assumptions,
             "rounding_note": self.rounding_note,
+            "applicant": {
+                "name": self.applicant_name,
+                "job_title": self.job_title,
+                "state": self.state,
+            },
         }
 
     def to_json(self) -> str:
@@ -91,6 +101,9 @@ class QualificationResult:
     def to_text(self) -> str:
         lines = [
             "Loan Income Qualification Summary",
+            f"Applicant: {self.applicant_name or 'Not provided'}",
+            f"Job: {self.job_title or 'Not provided'}",
+            f"State: {self.state or 'Not provided'}",
             f"Status: {self.status}",
             f"Qualifying monthly income: ${self.total_monthly_income:,.2f}",
         ]
@@ -106,14 +119,18 @@ class QualificationResult:
             lines.append(f"- {item.type}: ${item.monthly_amount:,.2f}/mo; {item.formula}")
         if isinstance(self.benchmark, dict):
             lines.append("")
-            lines.append("Benchmark:")
-            if self.benchmark.get("status") == "available":
+            label = self.benchmark.get("occupation_title") or self.job_title or "Occupation unavailable"
+            area = self.benchmark.get("area") or self.state or "Location unavailable"
+            lines.append(f"Benchmark: {label} - {area}")
+            if self.benchmark.get("status") == "not_applicable":
+                lines.append(f"- {self.benchmark.get('reason', 'No base pay to compare')}")
+            elif self.benchmark.get("status") == "available":
                 lines.append(
                     f"- BLS OEWS 2025; geographic level: {self.benchmark.get('geographic_level', 'Unavailable')}"
                 )
-                lines.append(f"- 10th percentile: {self.benchmark.get('a_pct10') or 'Unavailable'}")
-                lines.append(f"- Median: {self.benchmark.get('a_median') or 'Unavailable'}")
-                lines.append(f"- 90th percentile: {self.benchmark.get('a_pct90') or 'Unavailable'}")
+                lines.append(f"- 10th percentile: {format_benchmark_money(self.benchmark.get('a_pct10'))}")
+                lines.append(f"- Median: {format_benchmark_money(self.benchmark.get('a_median'))}")
+                lines.append(f"- 90th percentile: {format_benchmark_money(self.benchmark.get('a_pct90'))}")
             else:
                 lines.append(f"- Unavailable: {self.benchmark.get('reason', 'No benchmark data.')}")
         if self.rounding_note:

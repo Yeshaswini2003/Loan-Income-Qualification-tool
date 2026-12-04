@@ -100,7 +100,11 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
                 y1 = Decimal(str(history["year_1"]))
                 y2 = Decimal(str(history["year_2"]))
                 if y1 < y2:
-                    formula = f"${y1:,.2f}/yr / 12 months = ${displayed:,.2f}/mo"
+                    formula = (
+                        f"Most recent year ${y1:,.2f} is lower than prior year ${y2:,.2f}, "
+                        f"so the 24-month average is not used: "
+                        f"${y1:,.2f} / 12 months = ${displayed:,.2f}/mo"
+                    )
                 else:
                     formula = f"(${y1:,.2f} + ${y2:,.2f}) / 24 months = ${displayed:,.2f}/mo"
             elif "year_1" in history or "year_2" in history:
@@ -145,15 +149,28 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
     dti, dti_flags = calculate_dti(total_debt, total_unrounded, threshold)
     flags.extend(dti_flags)
 
+    base_items = [item for item in item_results if item.type == "base"]
     annual_base_pay = sum(
         (item.unrounded_monthly_amount * Decimal("12") for item in item_results if item.type == "base"),
         Decimal("0"),
     )
-    benchmark_result, benchmark_flags = benchmark_check(
-        applicant.get("applicant", {}) if isinstance(applicant.get("applicant"), dict) else {},
-        annual_base_pay,
-        benchmarks_path or "data/benchmarks.csv",
-    )
+    applicant_details = applicant.get("applicant")
+    if not isinstance(applicant_details, dict):
+        applicant_details = {}
+    if not base_items or annual_base_pay == 0:
+        benchmark_result = {
+            "status": "not_applicable",
+            "reason": "No base pay to compare",
+            "occupation_title": str(applicant_details.get("job_title", "")),
+            "area": str(applicant_details.get("state", "")),
+        }
+        benchmark_flags = []
+    else:
+        benchmark_result, benchmark_flags = benchmark_check(
+            applicant_details,
+            annual_base_pay,
+            benchmarks_path or "data/benchmarks.csv",
+        )
     flags.extend(benchmark_flags)
 
     displayed_items = sum((item.monthly_amount for item in item_results), Decimal("0"))
@@ -176,4 +193,7 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
         status=status,
         assumptions=assumptions,
         rounding_note=rounding_note,
+        applicant_name=str(applicant_details.get("name", "")),
+        job_title=str(applicant_details.get("job_title", "")),
+        state=str(applicant_details.get("state", "")),
     )

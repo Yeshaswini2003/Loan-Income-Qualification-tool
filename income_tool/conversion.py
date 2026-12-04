@@ -39,6 +39,13 @@ def format_money(value: Decimal) -> str:
     return f"${displayed:,.2f}"
 
 
+def format_benchmark_money(value: Optional[str]) -> str:
+    if value is None:
+        return "Unavailable"
+    displayed = Decimal(value).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    return f"${displayed:,.0f}"
+
+
 def format_hours(value: Optional[Decimal]) -> str:
     if value is None:
         return "0"

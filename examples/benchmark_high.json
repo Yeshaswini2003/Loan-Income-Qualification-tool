@@ -1,5 +1,5 @@
 {
   "applicant":{"name":"High Benchmark","job_title":"Software Developer","soc_code":"15-1252","state":"California"},
-  "income_items":[{"type":"base","amount":250000,"frequency":"annual"}],
+  "income_items":[{"type":"base","amount":300000,"frequency":"annual"}],
   "debts":[]
 }
