@@ -37,26 +37,27 @@ result = qualify({
 print(result.to_text())
 ```
 
-`--json` writes the full result, including the audit trail: original calculator input, normalized config, item formulas, and structured flags.
+The audit trail is written when `--json` is supplied. It includes the original calculator input, normalized config, item formulas, structured flags, YTD/W-2 cross-check results, benchmark source/year, and a UTC `generated_at` timestamp. It is not written to a file by default.
 
 ## PDF examples
 
-Generate the two obviously fictional sample documents:
+Generate the obviously fictional sample documents, including a paystub designed to trigger a YTD mismatch:
 
 ```powershell
 python scripts\make_sample_pdfs.py
 ```
 
-The sample paystub and W-2 use Jane Q. Sample, Fictional Example Employer LLC, and placeholder SSN `000-00-0000`. They are synthetic demonstration documents, not real tax or employment records.
+The sample paystub and W-2 use Jane Q. Sample, Fictional Example Employer LLC, and placeholder SSN `000-00-0000`. They are synthetic demonstration documents, not real tax or employment records. All three PDFs explicitly print `Job Title: Data Scientist`, `SOC Code: 15-2051`, and `State: Texas`. The extractor maps those labeled values directly to the applicant fields; it does not infer or default them. Missing values cause extraction to fail with a manual-entry prompt.
 
 Extract a single PDF, or pair a paystub and W-2 by repeating `--pdf`:
 
 ```powershell
 python -m income_tool.cli --pdf examples\pdfs\paystub_jane_sample.pdf
 python -m income_tool.cli --pdf examples\pdfs\paystub_jane_sample.pdf --pdf examples\pdfs\w2_jane_sample.pdf --json out\pdf_audit.json
+python -m income_tool.cli --pdf examples\pdfs\paystub_mismatch.pdf
 ```
 
-If extraction fails, the CLI prints a manual-entry prompt. Supply `--input path\to\manual.json` with `--pdf` to use that JSON as a fallback.
+If extraction fails, the CLI prints a manual-entry prompt. Supply `--input path\to\manual.json` with `--pdf` to use that JSON as a fallback. Paystub extraction requires labeled gross pay, pay frequency, pay period number, YTD gross, employee name, job title, SOC code, and state. A pay date alone is not enough to compute expected YTD gross. Only readable, text-based PDFs are supported; scanned/image-only PDFs and unrecognized layouts need manual entry.
 
 ## Benchmarks
 
@@ -82,7 +83,8 @@ BLS OEWS covers wage and salary workers. Its wage estimates do not measure self-
 - Overtime, bonus, and commission history values are annual totals, with `year_1` representing the most recent year. Two years use `(year_1 + year_2) / 24`; a single year uses `year_1 / 12`. If the most recent year is lower than the prior year, only the most recent year divided by 12 is used. Without history, the stated amount/frequency is used and marked unverified.
 - Rental income uses the `rental_haircut` config (default `1.00`, valid range 0-1); for example, `0.75` qualifies 75% of converted rent.
 - DTI is total monthly debt divided by qualifying monthly income. The default warning threshold is strictly above 45%; zero qualifying income has no numeric DTI.
-- Document YTD expected gross is gross pay per period multiplied by periods elapsed. `YTD_MISMATCH` is raised when the relative difference exceeds `ytd_tolerance` (default 5%). W-2 Box 1 is compared with annualized pay when both values are present, using the same tolerance relative to annualized pay.
+- Document YTD expected gross is gross pay per period multiplied by periods elapsed. `YTD_MISMATCH` is raised when the relative difference exceeds `ytd_tolerance` (default 5%). W-2 Box 1 is compared with annualized pay when both values are present; `W2_ANNUAL_MISMATCH` uses `w2_tolerance` (default 10%) relative to annualized pay. Both tolerances are configurable in the JSON `config` object, for example `"config": {"ytd_tolerance": "0.05", "w2_tolerance": "0.10"}`.
+- Reports and JSON include separate YTD and W-2 cross-checks with status (`passed`, `mismatch`, or `skipped`), expected and actual amounts, percent difference, and tolerance. A skipped check means required comparison data was unavailable and is not reported as passed.
 - A `VARIABLE_INCOME_SHARE` warning is raised only when overtime, bonus, and commission together exceed 25% of total qualifying income. Hourly base pay with overtime lacking history gets `HOURLY_OT_NO_HISTORY`.
 - Status is `REVIEW` when any WARN or HIGH flag exists; INFO flags alone do not change status.
 
@@ -107,9 +109,11 @@ python -m pytest -q
 
 The example runner expects validation failures for the intentionally invalid JSON examples and continues through all examples.
 
+Additional demonstrations are `examples\rental_haircut.json` (75% rental income), `examples\variable_income_share.json` (`VARIABLE_INCOME_SHARE`), and `examples\hourly_ot_no_history.json` (`HOURLY_OT_NO_HISTORY`, alongside unverified variable income). The example test asserts exact flag codes and status for every JSON example.
+
 ## Limitations and completion
 
-Completed: Tiers 1-3, including paystub/W-2 text extraction, document cross-checks, adjustable rental haircut, audit JSON, and extra underwriter flags. PDF extraction is text-based; scanned/image-only PDFs require manual entry. PDF layouts other than the supported labeled fields may also require manual entry. FastAPI was an optional stretch and is not included.
+Completed: Tiers 1-3, including paystub/W-2 text extraction, document cross-checks, adjustable rental haircut, audit JSON, and extra underwriter flags. PDF extraction is text-based; scanned/image-only PDFs require manual entry. Required employee name, job title, SOC code, and state fields are mapped from printed labels with no defaults. Paystub YTD comparison also requires a pay period number; the extractor does not estimate it from the pay date. Unsupported or differently labeled PDF layouts require manual entry. FastAPI was an optional stretch and is not included.
 
 ## Three-minute walkthrough video script
 

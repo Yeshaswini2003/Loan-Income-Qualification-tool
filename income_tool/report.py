@@ -30,6 +30,9 @@ def to_html(result) -> str:
     else:
         benchmark_heading = "Occupation unavailable"
         benchmark_html = "<p>Benchmark unavailable.</p>"
+    cross_check_rows = "".join(
+        f"<li>{escape(line)}</li>" for line in result.cross_check_report_lines()
+    )
     return f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>Loan Income Qualification</title>
 <style>body{{font-family:Arial,sans-serif;margin:24px;color:#222}}table{{border-collapse:collapse;width:100%}}th,td{{border:1px solid #ccc;padding:8px;text-align:left}}th{{background:#eee}}.big{{font-size:28px;font-weight:bold}}</style>
@@ -43,4 +46,5 @@ def to_html(result) -> str:
 <h2>Flags</h2><table><tr><th>Severity</th><th>Code</th><th>Reason</th></tr>{flag_rows}</table>
 <h2>Income Items</h2><table><tr><th>Type</th><th>Monthly</th><th>Formula</th></tr>{item_rows}</table>
 <h2>Benchmark: {benchmark_heading}</h2>{benchmark_html}
+<h2>Cross-checks</h2><ul>{cross_check_rows}</ul>
 {rounding}<h2>Assumptions</h2><ul>{assumption_rows}</ul></body></html>"""

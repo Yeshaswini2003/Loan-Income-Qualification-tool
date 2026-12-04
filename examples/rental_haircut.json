@@ -1,0 +1,18 @@
+{
+  "applicant": {
+    "name": "Riley Sample",
+    "job_title": "Property Owner",
+    "state": "Texas"
+  },
+  "income_items": [
+    {
+      "type": "rental",
+      "amount": "1000",
+      "frequency": "monthly"
+    }
+  ],
+  "debts": [],
+  "config": {
+    "rental_haircut": "0.75"
+  }
+}

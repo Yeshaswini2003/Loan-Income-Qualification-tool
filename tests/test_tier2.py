@@ -19,6 +19,9 @@ EXAMPLE_EXPECTATIONS = {
     "invalid_input.json": (set(), "INVALID"),
     "missing_history.json": ({"UNVERIFIED_VARIABLE_INCOME", "VARIABLE_INCOME_SHARE"}, "REVIEW"),
     "normal.json": ({"LOW_VS_P10"}, "REVIEW"),
+    "rental_haircut.json": (set(), "OK"),
+    "variable_income_share.json": ({"VARIABLE_INCOME_SHARE"}, "REVIEW"),
+    "hourly_ot_no_history.json": ({"UNVERIFIED_VARIABLE_INCOME", "HOURLY_OT_NO_HISTORY"}, "REVIEW"),
 }
 
 
@@ -156,8 +159,8 @@ def test_no_base_pay_skips_benchmark_comparison(benchmark_csv):
     assert "No base pay to compare" in result.to_html()
     assert "DTI: 0.00% (no debts listed)" in result.to_text()
     assert "0.00% (no debts listed)</strong>" in result.to_html()
-    assert "Review reason: WARN: 0; HIGH: 0." in result.to_text()
-    assert "Review reason: WARN: 0; HIGH: 0." in result.to_html()
+    assert "No review needed." in result.to_text()
+    assert "No review needed." in result.to_html()
 
 
 def test_every_example_has_exact_expected_flags_and_status():
@@ -168,9 +171,10 @@ def test_every_example_has_exact_expected_flags_and_status():
         expected_flags, expected_status = EXAMPLE_EXPECTATIONS[path.name]
         with path.open(encoding="utf-8-sig") as handle:
             payload = json.load(handle)
+        config = payload.get("config")
 
         try:
-            result = qualify(payload)
+            result = qualify(payload, config=config)
         except ValidationFailed:
             actual_flags = set()
             actual_status = "INVALID"
@@ -180,6 +184,14 @@ def test_every_example_has_exact_expected_flags_and_status():
 
         assert actual_flags == expected_flags, path.name
         assert actual_status == expected_status, path.name
+
+
+def test_rental_haircut_example_applies_75_percent_config():
+    with Path("examples/rental_haircut.json").open(encoding="utf-8-sig") as handle:
+        payload = json.load(handle)
+    result = qualify(payload, config=payload["config"])
+
+    assert result.total_monthly_income == Decimal("750.00")
 
 
 @pytest.mark.parametrize("state", ["California", "CA", "  cA  ", "  cALIFORNIA  "])

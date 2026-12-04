@@ -78,12 +78,13 @@ class QualificationResult:
     state: str = ""
     debts_listed: bool = False
     audit_trail: dict = field(default_factory=dict)
+    cross_checks: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
             "items": [item.to_dict() for item in self.items],
             "total_monthly_income": str(self.total_monthly_income),
-            "dti": None if self.dti is None else str(self.dti),
+            "dti": None if self.dti is None else format(self.dti, ".2f"),
             "flags": [flag.to_dict() for flag in self.flags],
             "benchmark": self.benchmark,
             "status": self.status,
@@ -96,6 +97,7 @@ class QualificationResult:
             },
             "debts_listed": self.debts_listed,
             "audit_trail": self.audit_trail,
+            "cross_checks": self.cross_checks,
         }
 
     def to_json(self) -> str:
@@ -111,6 +113,8 @@ class QualificationResult:
         return display
 
     def review_reason(self) -> str:
+        if self.status == "OK":
+            return "No review needed."
         summaries = []
         for severity in (Severity.WARN, Severity.HIGH):
             codes = [flag.code for flag in self.flags if flag.severity == severity]
@@ -169,6 +173,27 @@ class QualificationResult:
             lines.append(f"Benchmark unavailable: {self.benchmark.get('reason', 'No benchmark data.')}")
         return lines
 
+    def cross_check_report_lines(self) -> list[str]:
+        lines = []
+        for key, label in (("ytd", "YTD"), ("w2", "W-2")):
+            check = self.cross_checks.get(key, {})
+            expected = check.get("expected")
+            actual = check.get("actual")
+            difference = check.get("difference_percent")
+            tolerance = check.get("tolerance")
+            expected_text = "not available" if expected is None else f"${Decimal(str(expected)):,.2f}"
+            actual_text = "not available" if actual is None else f"${Decimal(str(actual)):,.2f}"
+            difference_text = "not available" if difference is None else f"{Decimal(str(difference)):.2f}%"
+            tolerance_text = "not available" if tolerance is None else f"{Decimal(str(tolerance)):.2%}"
+            line = (
+                f"{label}: {check.get('status', 'skipped')}; expected {expected_text}; "
+                f"actual {actual_text}; difference {difference_text}; tolerance {tolerance_text}."
+            )
+            if check.get("status") == "skipped" and check.get("reason"):
+                line += f" Reason: {check['reason']}"
+            lines.append(line)
+        return lines
+
     def to_text(self) -> str:
         lines = [
             "Loan Income Qualification Summary",
@@ -194,6 +219,9 @@ class QualificationResult:
             lines.extend(f"- {line}" for line in self.benchmark_report_lines())
         if self.rounding_note:
             lines.append(self.rounding_note)
+        lines.append("")
+        lines.append("Cross-checks:")
+        lines.extend(f"- {line}" for line in self.cross_check_report_lines())
         lines.append("")
         lines.append("Assumptions:")
         lines.extend(f"- {assumption}" for assumption in self.assumptions)

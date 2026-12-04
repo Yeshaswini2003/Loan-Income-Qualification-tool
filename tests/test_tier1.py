@@ -158,6 +158,16 @@ def test_api_direct_call_and_json_output():
     assert '"total_monthly_income": "5000.00"' in result.to_json()
 
 
+def test_dti_json_uses_fixed_two_decimal_places_for_zero():
+    result = qualify({
+        "income_items": [{"type": "base", "amount": "0.01", "frequency": "monthly"}],
+        "debts": [],
+    })
+
+    assert result.to_dict()["dti"] == "0.00"
+    assert '"dti": "0.00"' in result.to_json()
+
+
 def test_type_is_case_insensitive():
     result = income({"type": "BASE", "amount": 100, "frequency": "MONTHLY"})
     assert result.items[0].type == "base"

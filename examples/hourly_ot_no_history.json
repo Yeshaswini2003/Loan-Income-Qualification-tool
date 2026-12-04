@@ -1,0 +1,22 @@
+{
+  "applicant": {
+    "name": "Taylor Sample",
+    "job_title": "Data Scientist",
+    "soc_code": "15-2051",
+    "state": "Texas"
+  },
+  "income_items": [
+    {
+      "type": "base",
+      "amount": "40",
+      "frequency": "hourly",
+      "hours_per_week": "40"
+    },
+    {
+      "type": "overtime",
+      "amount": "500",
+      "frequency": "monthly"
+    }
+  ],
+  "debts": []
+}

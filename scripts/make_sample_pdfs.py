@@ -41,6 +41,23 @@ def main() -> None:
         ],
     )
     build_pdf(
+        OUTPUT_DIR / "paystub_mismatch.pdf",
+        "Pay Statement - Fictional Example Employer LLC - Mismatch Test",
+        [
+            ("Employee", "Jane Q. Sample"),
+            ("Employer", "Fictional Example Employer LLC"),
+            ("SSN", "000-00-0000"),
+            ("Job Title", "Data Scientist"),
+            ("SOC Code", "15-2051"),
+            ("State", "Texas"),
+            ("Pay Frequency", "Bi-weekly"),
+            ("Gross Pay", "$3,000.00"),
+            ("Pay Period Number", "12"),
+            ("Pay Date", "06/13/2025"),
+            ("YTD Gross", "$28,800.00"),
+        ],
+    )
+    build_pdf(
         OUTPUT_DIR / "w2_jane_sample.pdf",
         "W-2 Wage Statement - Fictional Example Employer LLC",
         [
@@ -53,7 +70,7 @@ def main() -> None:
             ("Box 1 Wages, tips, other compensation", "$78,000.00"),
         ],
     )
-    print(f"Generated two fictional sample PDFs in {OUTPUT_DIR}")
+    print(f"Generated three fictional sample PDFs in {OUTPUT_DIR}")
 
 
 if __name__ == "__main__":

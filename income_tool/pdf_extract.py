@@ -84,9 +84,9 @@ def _parse_document(text: str) -> dict:
 
     applicant = {
         "name": name,
-        "job_title": _optional_line(r"^\s*Job Title\s*:\s*(.+)$", text),
-        "soc_code": _optional_line(r"^\s*SOC Code\s*:\s*(.+)$", text),
-        "state": _optional_line(r"^\s*State\s*:\s*(.+)$", text),
+        "job_title": _match(r"^\s*Job Title\s*:\s*(.+)$", text, "job title"),
+        "soc_code": _match(r"^\s*SOC Code\s*:\s*(.+)$", text, "SOC code"),
+        "state": _match(r"^\s*State\s*:\s*(.+)$", text, "state"),
     }
     document_data: dict[str, object] = {}
     income_items: list[dict] = []

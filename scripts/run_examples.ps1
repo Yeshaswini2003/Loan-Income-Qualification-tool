@@ -8,6 +8,17 @@ if (Test-Path $venvPython) {
     $python = (Resolve-Path $venvPython).Path
 }
 $examplesPath = Join-Path $repoRoot "examples"
+$requiredExamples = @(
+    "rental_haircut.json",
+    "variable_income_share.json",
+    "hourly_ot_no_history.json"
+)
+foreach ($example in $requiredExamples) {
+    if (-not (Test-Path (Join-Path $examplesPath $example))) {
+        Write-Host "ERROR: Required example is missing: $example"
+        $failed = $true
+    }
+}
 Get-ChildItem (Join-Path $examplesPath "*.json") | Sort-Object Name | ForEach-Object {
     Write-Host "=== $($_.Name) ==="
     & $python -m income_tool.cli --input $_.FullName

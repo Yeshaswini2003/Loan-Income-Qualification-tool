@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 
@@ -13,6 +14,7 @@ DEFAULT_CONFIG = {
     "dti_threshold": 0.45,
     "rental_haircut": 1.00,
     "ytd_tolerance": 0.05,
+    "w2_tolerance": Decimal("0.10"),
 }
 
 
@@ -28,6 +30,40 @@ def _json_safe(value: object) -> object:
 
 def _decimal_text(value: Decimal) -> str:
     return format(value.normalize(), "f")
+
+
+def _cross_check(
+    expected: Decimal | None,
+    actual: Decimal | None,
+    tolerance: Decimal,
+    skipped_reason: str,
+) -> dict:
+    check = {
+        "status": "skipped",
+        "expected": None if expected is None else format(expected, ".2f"),
+        "actual": None if actual is None else format(actual, ".2f"),
+        "difference_percent": None,
+        "tolerance": format(tolerance, "f"),
+        "reason": skipped_reason,
+    }
+    if expected is None or actual is None:
+        return check
+
+    difference = abs(actual - expected)
+    if expected == 0:
+        difference_percent = None if difference else Decimal("0")
+        mismatch = difference > 0
+    else:
+        difference_percent = difference / abs(expected) * Decimal("100")
+        mismatch = difference_percent / Decimal("100") > tolerance
+    check.update({
+        "status": "mismatch" if mismatch else "passed",
+        "difference_percent": (
+            None if difference_percent is None else format(difference_percent, ".2f")
+        ),
+        "reason": None,
+    })
+    return check
 
 
 def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.csv", config: dict | None = None) -> QualificationResult:
@@ -46,13 +82,13 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
     raw_config = {**DEFAULT_CONFIG, **(config or {})}
     config_errors: list[dict] = []
     effective_config: dict[str, Decimal] = {}
-    for key in ("dti_threshold", "rental_haircut", "ytd_tolerance"):
+    for key in ("dti_threshold", "rental_haircut", "ytd_tolerance", "w2_tolerance"):
         value = parse_decimal(raw_config[key], f"config.{key}", config_errors)
         if value is None:
             continue
         if key in {"dti_threshold", "rental_haircut"} and not Decimal("0") <= value <= Decimal("1"):
             config_errors.append({"field": f"config.{key}", "message": "must be between 0 and 1"})
-        elif key == "ytd_tolerance" and value < 0:
+        elif key in {"ytd_tolerance", "w2_tolerance"} and value < 0:
             config_errors.append({"field": f"config.{key}", "message": "must not be negative"})
         else:
             effective_config[key] = value
@@ -209,6 +245,16 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
     if errors:
         raise ValidationFailed(errors)
 
+    cross_checks = {
+        "ytd": _cross_check(
+            None, None, effective_config["ytd_tolerance"],
+            "Paystub YTD data was not provided.",
+        ),
+        "w2": _cross_check(
+            None, None, effective_config["w2_tolerance"],
+            "W-2 Box 1 or annualized pay was not provided.",
+        ),
+    }
     document_data = applicant.get("document_data")
     if document_data is not None:
         if not isinstance(document_data, dict):
@@ -240,13 +286,13 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
                     })
                 if gross is not None and periods is not None and ytd is not None and periods > 0:
                     expected_ytd = gross * periods
-                    difference = abs(ytd - expected_ytd)
-                    mismatch = (
-                        difference > 0
-                        if expected_ytd == 0
-                        else difference / expected_ytd > effective_config["ytd_tolerance"]
+                    cross_checks["ytd"] = _cross_check(
+                        expected_ytd,
+                        ytd,
+                        effective_config["ytd_tolerance"],
+                        "Paystub YTD data was not provided.",
                     )
-                    if mismatch:
+                    if cross_checks["ytd"]["status"] == "mismatch":
                         flags.append(Flag(
                             "YTD_MISMATCH",
                             Severity.WARN,
@@ -255,32 +301,30 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
                             f"{effective_config['ytd_tolerance']:.2%}.",
                         ))
 
-            if "w2_box_1" in document_data and "annualized_income" in document_data:
+            w2_box_1 = None
+            annualized = None
+            if "w2_box_1" in document_data:
                 w2_box_1 = parse_decimal(
-                    document_data["w2_box_1"],
-                    "document_data.w2_box_1",
-                    errors,
+                    document_data["w2_box_1"], "document_data.w2_box_1", errors
                 )
+            if "annualized_income" in document_data:
                 annualized = parse_decimal(
-                    document_data["annualized_income"],
-                    "document_data.annualized_income",
-                    errors,
+                    document_data["annualized_income"], "document_data.annualized_income", errors
                 )
-                if w2_box_1 is not None and annualized is not None:
-                    difference = abs(w2_box_1 - annualized)
-                    mismatch = (
-                        difference > 0
-                        if annualized == 0
-                        else difference / annualized > effective_config["ytd_tolerance"]
-                    )
-                    if mismatch:
-                        flags.append(Flag(
-                            "W2_ANNUAL_MISMATCH",
-                            Severity.WARN,
-                            f"W-2 Box 1 wages ${w2_box_1:,.2f} differ from annualized pay "
-                            f"${annualized:,.2f} by more than "
-                            f"{effective_config['ytd_tolerance']:.2%}.",
-                        ))
+            cross_checks["w2"] = _cross_check(
+                annualized,
+                w2_box_1,
+                effective_config["w2_tolerance"],
+                "W-2 Box 1 or annualized pay was not provided.",
+            )
+            if cross_checks["w2"]["status"] == "mismatch":
+                flags.append(Flag(
+                    "W2_ANNUAL_MISMATCH",
+                    Severity.WARN,
+                    f"W-2 Box 1 wages ${w2_box_1:,.2f} differ from annualized pay "
+                    f"${annualized:,.2f} by more than "
+                    f"{effective_config['w2_tolerance']:.2%}.",
+                ))
     if errors:
         raise ValidationFailed(errors)
 
@@ -328,6 +372,11 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
     audit_trail = {
         "input": _json_safe(applicant),
         "config": {key: _json_safe(value) for key, value in effective_config.items()},
+        "benchmark": {
+            "source": benchmark_result.get("source") if isinstance(benchmark_result, dict) else None,
+            "year": benchmark_result.get("data_year") if isinstance(benchmark_result, dict) else None,
+        },
+        "generated_at": datetime.now(timezone.utc).isoformat(),
         "formulas": [
             {
                 "type": item.type,
@@ -337,6 +386,7 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
             for item in item_results
         ],
         "flags": [flag.to_dict() for flag in flags],
+        "cross_checks": cross_checks,
     }
     return QualificationResult(
         items=item_results,
@@ -352,4 +402,5 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
         state=str(applicant_details.get("state", "")),
         debts_listed=debts_listed,
         audit_trail=audit_trail,
+        cross_checks=cross_checks,
     )

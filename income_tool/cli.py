@@ -33,7 +33,8 @@ def main() -> int:
             if not args.input:
                 return 2
             data = json.loads(Path(args.input).read_text(encoding="utf-8-sig"))
-        result = qualify(data)
+        input_config = data.get("config") if isinstance(data, dict) else None
+        result = qualify(data, config=input_config)
     except json.JSONDecodeError as exc:
         print(f"Invalid JSON: {exc.msg}", file=sys.stderr)
         return 2
