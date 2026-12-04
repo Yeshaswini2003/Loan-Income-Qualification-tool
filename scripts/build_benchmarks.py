@@ -31,13 +31,13 @@ def main() -> None:
         "A_PCT10", "A_MEDIAN", "A_PCT90",
     )}
 
-    written = []
+    row_count = 0
     output_rows = []
     raw_samples = []
     with OUT_PATH.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow([
-            "soc_code", "occupation_title", "area", "a_pct10",
+            "soc_code", "occupation_title", "area", "state_abbr", "a_pct10",
             "a_median", "a_pct90", "top_coded_pct90", "source", "data_year",
         ])
         for values in rows:
@@ -51,7 +51,7 @@ def main() -> None:
             top_coded = str(p90_raw).strip() == "#"
             area = "National" if area_title.lower() in {"u.s.", "us", "national"} else area_title
             writer.writerow([
-                soc, title, area,
+                soc, title, area, prim_state,
                 clean_annual(values[index["A_PCT10"]]),
                 clean_annual(values[index["A_MEDIAN"]]),
                 None if top_coded else clean_annual(p90_raw),
@@ -60,7 +60,7 @@ def main() -> None:
                 "2025",
             ])
             output_rows.append([
-                soc, title, area,
+                soc, title, area, prim_state,
                 clean_annual(values[index["A_PCT10"]]),
                 clean_annual(values[index["A_MEDIAN"]]),
                 None if top_coded else clean_annual(p90_raw),
@@ -68,28 +68,13 @@ def main() -> None:
             ])
             if len(raw_samples) < 5:
                 raw_samples.append([
-                    soc, title, area,
+                    soc, title, area, prim_state,
                     values[index["A_PCT10"]],
                     values[index["A_MEDIAN"]],
                     p90_raw,
                 ])
-            if prim_state and prim_state.lower() not in {"", "us"} and area != prim_state:
-                writer.writerow([
-                    soc, title, prim_state,
-                    clean_annual(values[index["A_PCT10"]]),
-                    clean_annual(values[index["A_MEDIAN"]]),
-                    None if top_coded else clean_annual(p90_raw),
-                    "true" if top_coded else "false",
-                    "BLS OEWS",
-                    "2025",
-                ])
-            if prim_state:
-                written.append((soc, title, area, prim_state,
-                                clean_annual(values[index["A_PCT10"]]),
-                                clean_annual(values[index["A_MEDIAN"]]),
-                                None if top_coded else clean_annual(p90_raw),
-                                top_coded))
-    print(f"Wrote {len(written)} rows to {OUT_PATH}")
+            row_count += 1
+    print(f"Wrote {row_count} rows to {OUT_PATH}")
     print("\n5 raw-to-benchmark verification samples:")
     for raw_row, csv_row in zip(raw_samples, output_rows):
         print("RAW:", raw_row)

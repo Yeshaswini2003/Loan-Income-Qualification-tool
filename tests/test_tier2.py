@@ -1,4 +1,6 @@
+import csv
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -105,10 +107,10 @@ def test_negative_debt_rejected():
 def benchmark_csv(tmp_path):
     path = tmp_path / "benchmarks.csv"
     path.write_text(
-        "soc_code,occupation_title,area,a_pct10,a_median,a_pct90,top_coded_pct90,source,data_year\n"
-        "15-1252,Fake Analyst,California,50000,100000,150000,false,BLS OEWS,2025\n"
-        "15-1252,Fake Analyst,national,60000,120000,180000,false,BLS OEWS,2025\n"
-        "99-9999,Top Coded,California,50000,100000,,true,BLS OEWS,2025\n",
+        "soc_code,occupation_title,area,state_abbr,a_pct10,a_median,a_pct90,top_coded_pct90,source,data_year\n"
+        "15-1252,Fake Analyst,California,CA,50000,100000,150000,false,BLS OEWS,2025\n"
+        "15-1252,Fake Analyst,national,,60000,120000,180000,false,BLS OEWS,2025\n"
+        "99-9999,Top Coded,California,CA,50000,100000,,true,BLS OEWS,2025\n",
         encoding="utf-8",
     )
     return str(path)
@@ -119,6 +121,26 @@ def test_benchmark_low(benchmark_csv):
     payload["income_items"] = [{"type": "base", "amount": 40000, "frequency": "annual"}]
     result = qualify(payload, benchmarks_path=benchmark_csv)
     assert any(flag.code == "LOW_VS_P10" for flag in result.flags)
+
+
+@pytest.mark.parametrize("state", ["California", "CA", "  cA  ", "  cALIFORNIA  "])
+def test_benchmark_accepts_state_name_or_abbreviation(benchmark_csv, state):
+    payload = base_applicant()
+    payload["applicant"]["state"] = state
+    payload["income_items"] = [{"type": "base", "amount": 40000, "frequency": "annual"}]
+    result = qualify(payload, benchmarks_path=benchmark_csv)
+    assert result.benchmark["status"] == "available"
+    assert result.benchmark["geographic_level"] == "State"
+
+
+def test_built_benchmark_has_no_duplicate_area_soc_keys():
+    path = Path("data/benchmarks.csv")
+    keys = set()
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            key = (row["area"], row["soc_code"])
+            assert key not in keys
+            keys.add(key)
 
 
 def test_benchmark_high(benchmark_csv):

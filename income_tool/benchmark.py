@@ -6,6 +6,29 @@ from typing import Optional
 from .models import Flag, Severity
 
 
+STATE_ABBR_TO_NAME = {
+    "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas",
+    "CA": "California", "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware",
+    "FL": "Florida", "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho",
+    "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas",
+    "KY": "Kentucky", "LA": "Louisiana", "ME": "Maine", "MD": "Maryland",
+    "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi",
+    "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada",
+    "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York",
+    "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma",
+    "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina",
+    "SD": "South Dakota", "TN": "Tennessee", "TX": "Texas", "UT": "Utah",
+    "VT": "Vermont", "VA": "Virginia", "WA": "Washington", "WV": "West Virginia",
+    "WI": "Wisconsin", "WY": "Wyoming", "DC": "District of Columbia",
+}
+
+
+def normalize_state_name(state: str) -> str:
+    normalized = state.strip()
+    full_name = STATE_ABBR_TO_NAME.get(normalized.upper(), normalized)
+    return full_name.casefold()
+
+
 def load_lookup(path: str) -> dict[tuple[str, str], dict[str, Optional[Decimal]]]:
     lookup: dict[tuple[str, str], dict[str, Optional[Decimal]]] = {}
     if not Path(path).is_file():
@@ -44,7 +67,7 @@ def benchmark_check(applicant: dict, annual_base_pay: Decimal, benchmarks_path: 
     if not lookup:
         return {"status": "unavailable", "reason": f"Benchmark file '{benchmarks_path}' is unavailable."}, []
 
-    key = (soc, state.lower())
+    key = (soc, normalize_state_name(state))
     row = lookup.get(key)
     level = "State"
     if row is None:
