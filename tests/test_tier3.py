@@ -252,29 +252,51 @@ def test_hourly_overtime_without_history_gets_specific_flag():
 
 def test_cli_accepts_pdf_and_writes_audit_json(tmp_path, monkeypatch, capsys):
     output = tmp_path / "audit.json"
+    html_output = tmp_path / "report.html"
     monkeypatch.setattr(sys, "argv", [
         "income-tool",
         "--pdf", str(SAMPLE_PDFS / "paystub_jane_sample.pdf"),
         "--pdf", str(SAMPLE_PDFS / "w2_jane_sample.pdf"),
+        "--html", str(html_output),
         "--json", str(output),
     ])
     assert cli_main() == 0
     captured = capsys.readouterr()
-    assert "Applicant: Jane Q. Sample" in captured.out
+    assert captured.out == f"Report written to {html_output} (Status: OK)\n"
+    assert "Applicant: Jane Q. Sample" in html_output.read_text(encoding="utf-8")
     audit = json.loads(output.read_text(encoding="utf-8"))
     assert audit["audit_trail"]["input"]["document_data"]["w2_box_1"] == "78000.00"
     assert audit["audit_trail"]["config"]["ytd_tolerance"] == "0.05"
 
 
-def test_cli_applies_config_from_input_json(monkeypatch, capsys):
+def test_cli_applies_config_from_input_json(tmp_path, monkeypatch, capsys):
+    html_output = tmp_path / "report.html"
     monkeypatch.setattr(sys, "argv", [
         "income-tool", "--input", "examples/rental_haircut.json",
+        "--html", str(html_output),
     ])
 
     assert cli_main() == 0
     captured = capsys.readouterr()
-    assert "$750.00/mo" in captured.out
-    assert "0.75 rental haircut" in captured.out
+    assert captured.out == f"Report written to {html_output} (Status: OK)\n"
+    html = html_output.read_text(encoding="utf-8")
+    assert "$750.00/mo" in html
+    assert "0.75 rental haircut" in html
+
+
+def test_cli_default_writes_html_and_only_prints_confirmation(tmp_path, monkeypatch, capsys):
+    input_path = tmp_path / "input.json"
+    input_path.write_text(json.dumps({
+        "income_items": [{"type": "base", "amount": "60000", "frequency": "annual"}]
+    }), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["income-tool", "--input", str(input_path)])
+
+    assert cli_main() == 0
+    captured = capsys.readouterr()
+    assert captured.out == "Report written to out\\report.html (Status: OK)\n"
+    assert "Loan Income Qualification Summary" not in captured.out
+    assert "$5,000.00/month" in (tmp_path / "out" / "report.html").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("output_option", ["--html", "--json"])
@@ -284,9 +306,11 @@ def test_cli_creates_output_parent_directories(tmp_path, monkeypatch, output_opt
         "income_items": [{"type": "base", "amount": "60000", "frequency": "annual"}]
     }), encoding="utf-8")
     output_path = tmp_path / "nested" / "reports" / "report.out"
-    monkeypatch.setattr(sys, "argv", [
-        "income-tool", "--input", str(input_path), output_option, str(output_path),
-    ])
+    arguments = ["income-tool", "--input", str(input_path)]
+    if output_option == "--json":
+        arguments.extend(["--html", str(tmp_path / "html-report.html")])
+    arguments.extend([output_option, str(output_path)])
+    monkeypatch.setattr(sys, "argv", arguments)
 
     assert cli_main() == 0
     assert output_path.is_file()
@@ -300,11 +324,13 @@ def test_cli_output_path_is_directory_fails_cleanly(tmp_path, monkeypatch, capsy
     }), encoding="utf-8")
     output_path = tmp_path / "output-directory"
     output_path.mkdir()
-    monkeypatch.setattr(sys, "argv", [
-        "income-tool", "--input", str(input_path), output_option, str(output_path),
-    ])
+    arguments = ["income-tool", "--input", str(input_path)]
+    if output_option == "--json":
+        arguments.extend(["--html", str(tmp_path / "report.html")])
+    arguments.extend([output_option, str(output_path)])
+    monkeypatch.setattr(sys, "argv", arguments)
 
-    assert cli_main() != 0
+    assert cli_main() == 1
     captured = capsys.readouterr()
     assert f"Could not write {output_path}:" in captured.err
     assert "Close the file if it is open elsewhere, or choose another path." in captured.err
@@ -326,11 +352,13 @@ def test_cli_permission_error_fails_cleanly(tmp_path, monkeypatch, capsys, outpu
         return original_write_text(path, data, *args, **kwargs)
 
     monkeypatch.setattr(Path, "write_text", deny_output_write)
-    monkeypatch.setattr(sys, "argv", [
-        "income-tool", "--input", str(input_path), output_option, str(output_path),
-    ])
+    arguments = ["income-tool", "--input", str(input_path)]
+    if output_option == "--json":
+        arguments.extend(["--html", str(tmp_path / "report.html")])
+    arguments.extend([output_option, str(output_path)])
+    monkeypatch.setattr(sys, "argv", arguments)
 
-    assert cli_main() != 0
+    assert cli_main() == 1
     captured = capsys.readouterr()
     assert f"Could not write {output_path}: access denied." in captured.err
     assert "Close the file if it is open elsewhere, or choose another path." in captured.err
@@ -353,14 +381,35 @@ def test_cli_input_read_errors_are_clear(tmp_path, monkeypatch, capsys, input_co
     assert "Traceback" not in captured.err
 
 
+def test_cli_validation_failure_stays_on_screen_with_exit_code_two(tmp_path, monkeypatch, capsys):
+    input_path = tmp_path / "invalid.json"
+    input_path.write_text(json.dumps({
+        "income_items": [{"type": "base", "amount": "-1", "frequency": "monthly"}]
+    }), encoding="utf-8")
+    output_path = tmp_path / "report.html"
+    monkeypatch.setattr(sys, "argv", [
+        "income-tool", "--input", str(input_path), "--html", str(output_path),
+    ])
+
+    assert cli_main() == 2
+    captured = capsys.readouterr()
+    assert "Validation failed:" in captured.err
+    assert "must not be negative" in captured.err
+    assert captured.out == ""
+    assert not output_path.exists()
+    assert "Traceback" not in captured.err
+
+
 def test_pdf_extraction_failure_has_clear_manual_entry_fallback(tmp_path, monkeypatch, capsys):
     bad_pdf = tmp_path / "not-a-pdf.pdf"
     bad_pdf.write_text("not a PDF", encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["income-tool", "--pdf", str(bad_pdf)])
     assert cli_main() == 2
-    error = capsys.readouterr().err
+    captured = capsys.readouterr()
+    error = captured.err
     assert "PDF extraction failed:" in error
     assert "Manual-entry fallback:" in error
+    assert captured.out == ""
     assert "Traceback" not in error
 
 
@@ -430,13 +479,16 @@ def test_pdf_failure_can_fall_back_to_manual_json(tmp_path, monkeypatch, capsys)
     manual.write_text(json.dumps({
         "income_items": [{"type": "base", "amount": "60000", "frequency": "annual"}]
     }), encoding="utf-8")
+    html_output = tmp_path / "report.html"
     monkeypatch.setattr(sys, "argv", [
         "income-tool", "--pdf", str(bad_pdf), "--input", str(manual),
+        "--html", str(html_output),
     ])
     assert cli_main() == 0
     captured = capsys.readouterr()
     assert "Falling back to manual input" in captured.err
-    assert "$5,000.00" in captured.out
+    assert captured.out == f"Report written to {html_output} (Status: OK)\n"
+    assert "$5,000.00" in html_output.read_text(encoding="utf-8")
     assert "Traceback" not in captured.err
 
 

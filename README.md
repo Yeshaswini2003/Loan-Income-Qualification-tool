@@ -11,11 +11,20 @@ python -m pip install -r requirements.txt
 
 ## Run the calculator
 
-Run an example and create a self-contained HTML report and audit-trail JSON:
+The CLI always writes an HTML report. By default it saves to `out\report.html` and prints a short status confirmation:
 
 ```powershell
-python -m income_tool.cli --input examples\normal.json --html out\report.html --json out\audit.json
+python -m income_tool.cli --input examples\normal.json
+Start-Process .\out\report.html
 ```
+
+Choose another HTML path with `--html`; optionally write audit/data JSON with `--json`:
+
+```powershell
+python -m income_tool.cli --input examples\normal.json --html out\custom.html --json out\audit.json
+```
+
+HTML is the CLI's only report format. The Python API continues to expose `result.to_text()` for callers that need text output.
 
 The public Python API accepts the same input structure:
 
@@ -34,12 +43,12 @@ result = qualify({
     ],
     "debts": [{"name": "Car loan", "monthly_payment": "450"}],
 })
-print(result.to_text())
+print(result.to_html())
 ```
 
 The audit trail is written when `--json` is supplied. It includes the original calculator input, normalized config, item formulas, structured flags, YTD/W-2 cross-check results, benchmark source/year, and a UTC `generated_at` timestamp. It is not written to a file by default.
 
-## PDF examples
+## PDF input examples
 
 Generate the obviously fictional sample documents, including a paystub designed to trigger a YTD mismatch:
 
@@ -49,7 +58,7 @@ python scripts\make_sample_pdfs.py
 
 The sample paystub and W-2 use Jane Q. Sample, Fictional Example Employer LLC, and placeholder SSN `000-00-0000`. They are synthetic demonstration documents, not real tax or employment records. All three PDFs explicitly print `Job Title: Data Scientist`, `SOC Code: 15-2051`, and `State: Texas`. The extractor maps those labeled values directly to the applicant fields; it does not infer or default them. Missing values cause extraction to fail with a manual-entry prompt.
 
-Extract a single PDF, or pair a paystub and W-2 by repeating `--pdf`:
+PDF is an input format only. The CLI extracts paystub/W-2 data and writes the result as HTML:
 
 ```powershell
 python -m income_tool.cli --pdf examples\pdfs\paystub_jane_sample.pdf
@@ -57,7 +66,7 @@ python -m income_tool.cli --pdf examples\pdfs\paystub_jane_sample.pdf --pdf exam
 python -m income_tool.cli --pdf examples\pdfs\paystub_mismatch.pdf
 ```
 
-If extraction fails, the CLI prints a manual-entry prompt. Supply `--input path\to\manual.json` with `--pdf` to use that JSON as a fallback. Paystub extraction requires labeled gross pay, pay frequency, pay period number, YTD gross, employee name, job title, SOC code, and state. A pay date alone is not enough to compute expected YTD gross. Only readable, text-based PDFs are supported; scanned/image-only PDFs and unrecognized layouts need manual entry.
+If extraction fails, the CLI prints a manual-entry prompt. Supply `--input path\to\manual.json` with `--pdf` to use that JSON as a fallback. Paystub extraction requires labeled gross pay, pay frequency, pay period number, YTD gross, employee name, job title, SOC code, and state. A pay date alone is not enough to compute expected YTD gross. Only readable, text-based PDFs are supported; scanned/image-only PDFs and unrecognized layouts need manual entry. The extracted result is written as HTML.
 
 ## Benchmarks
 
@@ -107,19 +116,10 @@ python -m pytest -q
 .\scripts\run_examples.ps1
 ```
 
-The example runner expects a validation failure for the intentionally invalid JSON example and continues through all examples.
+The example runner writes each valid JSON example's HTML to `out\examples\<name>.html`, then prints one status line per example. It also runs the `paystub_jane_sample` plus W-2 pair and `paystub_mismatch` PDF input, writing their HTML reports to the same folder. The intentionally invalid JSON example prints its expected validation status and does not produce a report.
 
 Additional demonstrations are `examples\rental_haircut.json` (75% rental income), `examples\variable_income_share.json` (`VARIABLE_INCOME_SHARE`), and `examples\hourly_ot_no_history.json` (`HOURLY_OT_NO_HISTORY`, alongside unverified variable income). The example test asserts exact flag codes and status for every JSON example.
 
 ## Limitations and completion
 
 Completed: Tiers 1-3, including paystub/W-2 text extraction, document cross-checks, adjustable rental haircut, audit JSON, and extra underwriter flags. PDF extraction is text-based; scanned/image-only PDFs require manual entry. Required employee name, job title, SOC code, and state fields are mapped from printed labels with no defaults. Paystub YTD comparison also requires a pay period number; the extractor does not estimate it from the pay date. Unsupported or differently labeled PDF layouts require manual entry. FastAPI was an optional stretch and is not included.
-
-## Three-minute walkthrough video script
-
-1. **0:00-0:30** - Introduce the calculator and show a normal JSON input with mixed income and debts.
-2. **0:30-1:00** - Run the CLI; point out the monthly income, calculation formulas, DTI, flags, and benchmark comparison.
-3. **1:00-1:30** - Show the declining-bonus and high-DTI examples to explain variable averaging and the strict 45% boundary.
-4. **1:30-2:15** - Generate and extract the fictional paystub and W-2; show the YTD and annualized wage cross-checks and audit JSON.
-5. **2:15-2:45** - Demonstrate a 0.75 rental haircut and the review flags for variable-income share or unsupported hourly overtime.
-6. **2:45-3:00** - Run `python -m pytest -q` and `.\scripts\run_examples.ps1`; summarize benchmark coverage and text-only PDF limitations.

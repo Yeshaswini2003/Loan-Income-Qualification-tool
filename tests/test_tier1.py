@@ -156,6 +156,7 @@ def test_api_direct_call_and_json_output():
     result = qualify({"income_items": [{"type": "base", "amount": "60000", "frequency": "annual"}]})
     assert result.total_monthly_income == Decimal("5000.00")
     assert '"total_monthly_income": "5000.00"' in result.to_json()
+    assert "Loan Income Qualification Summary" in result.to_text()
 
 
 def test_dti_json_uses_fixed_two_decimal_places_for_zero():
@@ -178,7 +179,12 @@ def test_cli_reads_utf8_bom_json(tmp_path, monkeypatch, capsys):
     input_path.write_text(json.dumps({
         "income_items": [{"type": "base", "amount": 60000, "frequency": "annual"}]
     }), encoding="utf-8-sig")
-    monkeypatch.setattr(sys, "argv", ["income-tool", "--input", str(input_path)])
+    output_path = tmp_path / "report.html"
+    monkeypatch.setattr(sys, "argv", [
+        "income-tool", "--input", str(input_path), "--html", str(output_path),
+    ])
 
     assert cli_main() == 0
-    assert "$5,000.00" in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert captured.out == f"Report written to {output_path} (Status: OK)\n"
+    assert "$5,000.00" in output_path.read_text(encoding="utf-8")

@@ -28,7 +28,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Loan Income Qualification Tool")
     parser.add_argument("--input", help="Path to input JSON (also used as PDF extraction fallback)")
     parser.add_argument("--pdf", action="append", help="Paystub or W-2 PDF; repeat to pair both documents")
-    parser.add_argument("--html", help="Write an HTML report")
+    parser.add_argument(
+        "--html",
+        default=str(Path("out") / "report.html"),
+        help="HTML report path (default: out/report.html)",
+    )
     parser.add_argument("--json", dest="json_output", help="Write result JSON")
     args = parser.parse_args()
     if not args.input and not args.pdf:
@@ -68,11 +72,11 @@ def main() -> int:
     except OSError as exc:
         print(f"Could not complete qualification: {exc}", file=sys.stderr)
         return 2
-    print(result.to_text())
-    if args.html and not _write_output(args.html, result.to_html()):
+    if not _write_output(args.html, result.to_html()):
         return 1
     if args.json_output and not _write_output(args.json_output, result.to_json()):
         return 1
+    print(f"Report written to {args.html} (Status: {result.status})")
     return 0
 
 
