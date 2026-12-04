@@ -5,16 +5,34 @@ from pathlib import Path
 
 from .api import qualify
 from .models import ValidationFailed
+from .pdf_extract import PDFExtractionError, extract_pdfs
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Loan Income Qualification Tool")
-    parser.add_argument("--input", required=True, help="Path to input JSON")
+    parser.add_argument("--input", help="Path to input JSON (also used as PDF extraction fallback)")
+    parser.add_argument("--pdf", action="append", help="Paystub or W-2 PDF; repeat to pair both documents")
     parser.add_argument("--html", help="Write an HTML report")
     parser.add_argument("--json", dest="json_output", help="Write result JSON")
     args = parser.parse_args()
+    if not args.input and not args.pdf:
+        parser.error("provide --input or --pdf")
+
     try:
-        data = json.loads(Path(args.input).read_text(encoding="utf-8-sig"))
+        data = None
+        if args.pdf:
+            try:
+                data = extract_pdfs(args.pdf)
+            except PDFExtractionError as exc:
+                print(f"PDF extraction failed: {exc}", file=sys.stderr)
+                if not args.input:
+                    print("Manual-entry fallback: rerun with --input <JSON file>.", file=sys.stderr)
+                    return 2
+                print(f"Falling back to manual input: {args.input}", file=sys.stderr)
+        if data is None:
+            if not args.input:
+                return 2
+            data = json.loads(Path(args.input).read_text(encoding="utf-8-sig"))
         result = qualify(data)
     except json.JSONDecodeError as exc:
         print(f"Invalid JSON: {exc.msg}", file=sys.stderr)

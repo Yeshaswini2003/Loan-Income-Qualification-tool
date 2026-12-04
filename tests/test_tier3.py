@@ -1,0 +1,239 @@
+import json
+import sys
+from decimal import Decimal
+from pathlib import Path
+
+import pdfplumber
+import pytest
+
+from income_tool import qualify
+from income_tool.cli import main as cli_main
+from income_tool.models import ValidationFailed
+from income_tool.pdf_extract import PDFExtractionError, extract_pdf, extract_pdfs
+
+
+SAMPLE_PDFS = Path("examples/pdfs")
+
+
+def document_payload():
+    return {
+        "income_items": [{"type": "base", "amount": "3000", "frequency": "bi-weekly"}],
+        "document_data": {
+            "gross_pay_per_period": "3000",
+            "periods_elapsed": 12,
+            "ytd_gross": "36000",
+            "annualized_income": "78000",
+        },
+    }
+
+
+def test_fictional_paystub_pdf_extracts_income_and_period_data():
+    extracted = extract_pdf(SAMPLE_PDFS / "paystub_jane_sample.pdf")
+    assert extracted["applicant"]["name"] == "Jane Q. Sample"
+    assert extracted["income_items"] == [{
+        "type": "base",
+        "amount": "3000.00",
+        "frequency": "bi-weekly",
+    }]
+    assert extracted["document_data"]["periods_elapsed"] == 12
+    assert extracted["document_data"]["pay_date"] == "06/13/2025"
+    assert extracted["document_data"]["ytd_gross"] == "36000.00"
+
+
+def test_fictional_w2_pdf_extracts_box_1_as_annual_income():
+    extracted = extract_pdf(SAMPLE_PDFS / "w2_jane_sample.pdf")
+    assert extracted["applicant"]["name"] == "Jane Q. Sample"
+    assert extracted["document_data"]["w2_box_1"] == "78000.00"
+    assert extracted["income_items"] == [{
+        "type": "base",
+        "amount": "78000.00",
+        "frequency": "annual",
+    }]
+
+
+def test_sample_pdf_documents_are_obviously_fictional():
+    for path in SAMPLE_PDFS.glob("*.pdf"):
+        with pdfplumber.open(path) as document:
+            text = "\n".join(page.extract_text() or "" for page in document.pages)
+        assert "FICTIONAL SAMPLE" in text
+        assert "Jane Q. Sample" in text
+        assert "Fictional Example Employer LLC" in text
+        assert "000-00-0000" in text
+
+
+def test_combined_paystub_and_w2_match_ytd_and_annualized_amounts():
+    extracted = extract_pdfs([
+        SAMPLE_PDFS / "paystub_jane_sample.pdf",
+        SAMPLE_PDFS / "w2_jane_sample.pdf",
+    ])
+    result = qualify(extracted, benchmarks_path="missing.csv")
+    assert result.total_monthly_income == Decimal("6500.00")
+    assert not any(flag.code in {"YTD_MISMATCH", "W2_ANNUAL_MISMATCH"} for flag in result.flags)
+
+
+def test_w2_alone_does_not_compare_against_a_missing_annualization():
+    result = qualify(extract_pdf(SAMPLE_PDFS / "w2_jane_sample.pdf"), benchmarks_path="missing.csv")
+    assert result.total_monthly_income == Decimal("6500.00")
+    assert not any(flag.code == "W2_ANNUAL_MISMATCH" for flag in result.flags)
+
+
+def test_ytd_mismatch_flagged_above_five_percent():
+    payload = document_payload()
+    payload["document_data"]["ytd_gross"] = "30000"
+    result = qualify(payload, benchmarks_path="missing.csv")
+    assert any(flag.code == "YTD_MISMATCH" for flag in result.flags)
+
+
+def test_ytd_exactly_five_percent_difference_is_not_flagged():
+    payload = document_payload()
+    payload["document_data"]["ytd_gross"] = "34200"
+    result = qualify(payload, benchmarks_path="missing.csv")
+    assert not any(flag.code == "YTD_MISMATCH" for flag in result.flags)
+
+
+def test_ytd_tolerance_is_configurable():
+    payload = document_payload()
+    payload["document_data"]["ytd_gross"] = "30000"
+    result = qualify(payload, benchmarks_path="missing.csv", config={"ytd_tolerance": "0.20"})
+    assert not any(flag.code == "YTD_MISMATCH" for flag in result.flags)
+
+
+def test_w2_box_1_mismatch_compared_with_annualized_pay():
+    payload = document_payload()
+    payload["document_data"]["w2_box_1"] = "90000"
+    result = qualify(payload, benchmarks_path="missing.csv")
+    assert any(flag.code == "W2_ANNUAL_MISMATCH" for flag in result.flags)
+
+
+def test_rental_haircut_is_applied_and_recorded_in_audit_json():
+    payload = {"income_items": [{"type": "rental", "amount": "1000", "frequency": "monthly"}]}
+    result = qualify(payload, benchmarks_path="missing.csv", config={"rental_haircut": "0.75"})
+    assert result.total_monthly_income == Decimal("750.00")
+    assert "0.75 rental haircut" in result.items[0].formula
+
+    audit = json.loads(result.to_json())["audit_trail"]
+    assert audit["input"]["income_items"][0]["amount"] == "1000"
+    assert audit["config"]["rental_haircut"] == "0.75"
+    assert audit["formulas"][0]["formula"] == result.items[0].formula
+    assert audit["flags"] == [flag.to_dict() for flag in result.flags]
+
+
+def test_default_rental_haircut_leaves_rent_unchanged():
+    result = qualify(
+        {"income_items": [{"type": "rental", "amount": "1000", "frequency": "monthly"}]},
+        benchmarks_path="missing.csv",
+    )
+    assert result.total_monthly_income == Decimal("1000.00")
+    assert "rental haircut" not in result.items[0].formula
+
+
+def test_variable_income_share_flag_is_strictly_above_25_percent():
+    at_boundary = {
+        "income_items": [
+            {"type": "base", "amount": "300", "frequency": "monthly"},
+            {"type": "overtime", "amount": 1, "frequency": "annual",
+             "history": {"year_1": 1200, "year_2": 1200}},
+        ],
+    }
+    above_boundary = {
+        "income_items": [
+            {"type": "base", "amount": "300", "frequency": "monthly"},
+            {"type": "overtime", "amount": 1, "frequency": "annual",
+             "history": {"year_1": 1800, "year_2": 1800}},
+        ],
+    }
+    at_result = qualify(at_boundary, benchmarks_path="missing.csv")
+    above_result = qualify(above_boundary, benchmarks_path="missing.csv")
+    assert not any(flag.code == "VARIABLE_INCOME_SHARE" for flag in at_result.flags)
+    assert any(flag.code == "VARIABLE_INCOME_SHARE" for flag in above_result.flags)
+
+
+def test_hourly_overtime_without_history_gets_specific_flag():
+    result = qualify({
+        "income_items": [
+            {"type": "base", "amount": "25", "frequency": "hourly", "hours_per_week": 40},
+            {"type": "overtime", "amount": "500", "frequency": "monthly"},
+        ],
+    }, benchmarks_path="missing.csv")
+    assert any(flag.code == "HOURLY_OT_NO_HISTORY" for flag in result.flags)
+
+
+def test_cli_accepts_pdf_and_writes_audit_json(tmp_path, monkeypatch, capsys):
+    output = tmp_path / "audit.json"
+    monkeypatch.setattr(sys, "argv", [
+        "income-tool",
+        "--pdf", str(SAMPLE_PDFS / "paystub_jane_sample.pdf"),
+        "--pdf", str(SAMPLE_PDFS / "w2_jane_sample.pdf"),
+        "--json", str(output),
+    ])
+    assert cli_main() == 0
+    captured = capsys.readouterr()
+    assert "Applicant: Jane Q. Sample" in captured.out
+    audit = json.loads(output.read_text(encoding="utf-8"))
+    assert audit["audit_trail"]["input"]["document_data"]["w2_box_1"] == "78000.00"
+    assert audit["audit_trail"]["config"]["ytd_tolerance"] == "0.05"
+
+
+def test_pdf_extraction_failure_has_clear_manual_entry_fallback(tmp_path, monkeypatch, capsys):
+    bad_pdf = tmp_path / "not-a-pdf.pdf"
+    bad_pdf.write_text("not a PDF", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["income-tool", "--pdf", str(bad_pdf)])
+    assert cli_main() == 2
+    error = capsys.readouterr().err
+    assert "PDF extraction failed:" in error
+    assert "Manual-entry fallback:" in error
+    assert "Traceback" not in error
+
+
+def test_unrecognized_readable_pdf_raises_manual_entry_error(tmp_path):
+    from reportlab.pdfgen import canvas
+
+    path = tmp_path / "unrecognized.pdf"
+    document = canvas.Canvas(str(path))
+    document.drawString(72, 720, "This fictional document has no income fields.")
+    document.save()
+    with pytest.raises(PDFExtractionError, match="No supported paystub fields"):
+        extract_pdf(path)
+
+
+def test_paystub_without_period_number_requests_manual_entry(tmp_path):
+    from reportlab.pdfgen import canvas
+
+    path = tmp_path / "missing-period-number.pdf"
+    document = canvas.Canvas(str(path))
+    for index, line in enumerate([
+        "FICTIONAL SAMPLE",
+        "Employee: Jane Q. Sample",
+        "Pay Frequency: Bi-weekly",
+        "Gross Pay: $3,000.00",
+        "YTD Gross: $36,000.00",
+    ]):
+        document.drawString(72, 720 - index * 20, line)
+    document.save()
+
+    with pytest.raises(PDFExtractionError, match="pay period number"):
+        extract_pdf(path)
+
+
+def test_pdf_failure_can_fall_back_to_manual_json(tmp_path, monkeypatch, capsys):
+    bad_pdf = tmp_path / "not-a-pdf.pdf"
+    bad_pdf.write_text("not a PDF", encoding="utf-8")
+    manual = tmp_path / "manual.json"
+    manual.write_text(json.dumps({
+        "income_items": [{"type": "base", "amount": "60000", "frequency": "annual"}]
+    }), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [
+        "income-tool", "--pdf", str(bad_pdf), "--input", str(manual),
+    ])
+    assert cli_main() == 0
+    captured = capsys.readouterr()
+    assert "Falling back to manual input" in captured.err
+    assert "$5,000.00" in captured.out
+
+
+def test_config_rejects_out_of_range_rental_haircut():
+    with pytest.raises(ValidationFailed):
+        qualify(
+            {"income_items": [{"type": "rental", "amount": "1000", "frequency": "monthly"}]},
+            config={"rental_haircut": "1.5"},
+        )

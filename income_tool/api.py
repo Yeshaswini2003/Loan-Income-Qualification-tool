@@ -1,7 +1,7 @@
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 
-from .conversion import convert_monthly, make_formula, normalize_frequency
+from .conversion import convert_monthly, format_money, make_formula, normalize_frequency
 from .models import Flag, ItemResult, QualificationResult, Severity, ValidationFailed
 from .validation import INCOME_TYPES, parse_decimal
 from .variable import average_variable_income
@@ -16,6 +16,20 @@ DEFAULT_CONFIG = {
 }
 
 
+def _json_safe(value: object) -> object:
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
+
+
+def _decimal_text(value: Decimal) -> str:
+    return format(value.normalize(), "f")
+
+
 def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.csv", config: dict | None = None) -> QualificationResult:
     """Convert applicant income items to one qualifying monthly amount.
 
@@ -27,10 +41,24 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
     if not isinstance(applicant, dict):
         raise ValidationFailed([{"field": "applicant", "message": "input must be a JSON object"}])
 
-    effective_config = {**DEFAULT_CONFIG, **(config or {})}
+    if config is not None and not isinstance(config, dict):
+        raise ValidationFailed([{"field": "config", "message": "must be an object"}])
+    raw_config = {**DEFAULT_CONFIG, **(config or {})}
+    config_errors: list[dict] = []
+    effective_config: dict[str, Decimal] = {}
+    for key in ("dti_threshold", "rental_haircut", "ytd_tolerance"):
+        value = parse_decimal(raw_config[key], f"config.{key}", config_errors)
+        if value is None:
+            continue
+        if key in {"dti_threshold", "rental_haircut"} and not Decimal("0") <= value <= Decimal("1"):
+            config_errors.append({"field": f"config.{key}", "message": "must be between 0 and 1"})
+        elif key == "ytd_tolerance" and value < 0:
+            config_errors.append({"field": f"config.{key}", "message": "must not be negative"})
+        else:
+            effective_config[key] = value
+    if config_errors:
+        raise ValidationFailed(config_errors)
     rental_haircut = effective_config["rental_haircut"]
-    if isinstance(rental_haircut, bool) or not isinstance(rental_haircut, (int, float, Decimal)):
-        raise ValidationFailed([{"field": "config.rental_haircut", "message": "must be numeric"}])
 
     errors: list[dict] = []
     flags: list[Flag] = []
@@ -92,8 +120,16 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
         except ValueError as exc:
             errors.append({"field": f"{prefix}.history", "message": str(exc)})
             continue
+        if item_type == "rental":
+            unrounded *= rental_haircut
         displayed = unrounded.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         formula = make_formula(amount, frequency, hours)
+        if item_type == "rental" and rental_haircut != Decimal("1"):
+            base_formula = formula.rsplit(" = ", 1)[0]
+            formula = (
+                f"{base_formula} x {_decimal_text(rental_haircut)} rental haircut"
+                f" = {format_money(displayed)}/mo"
+            )
         if item_type in {"overtime", "bonus", "commission"} and isinstance(raw.get("history"), dict):
             history = raw["history"]
             if "year_1" in history and "year_2" in history:
@@ -123,6 +159,33 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
 
     total_unrounded = sum((item.unrounded_monthly_amount for item in item_results), Decimal("0"))
     total = total_unrounded.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    variable_income = sum(
+        (
+            item.unrounded_monthly_amount
+            for item in item_results
+            if item.type in {"overtime", "bonus", "commission"}
+        ),
+        Decimal("0"),
+    )
+    if total_unrounded > 0 and variable_income / total_unrounded > Decimal("0.25"):
+        flags.append(Flag(
+            "VARIABLE_INCOME_SHARE",
+            Severity.WARN,
+            f"Variable income is {variable_income / total_unrounded:.2%} of qualifying income, above 25%.",
+        ))
+    has_hourly_base = any(item.type == "base" and item.frequency == "hourly" for item in item_results)
+    has_overtime_without_history = any(
+        isinstance(raw, dict)
+        and str(raw.get("type", "")).strip().lower() == "overtime"
+        and not raw.get("history")
+        for raw in income_items
+    )
+    if has_hourly_base and has_overtime_without_history:
+        flags.append(Flag(
+            "HOURLY_OT_NO_HISTORY",
+            Severity.WARN,
+            "Hourly applicant reports overtime without history to support the amount.",
+        ))
 
     total_debt = Decimal("0")
     debts = applicant.get("debts", [])
@@ -146,7 +209,82 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
     if errors:
         raise ValidationFailed(errors)
 
-    threshold = Decimal(str(effective_config["dti_threshold"]))
+    document_data = applicant.get("document_data")
+    if document_data is not None:
+        if not isinstance(document_data, dict):
+            errors.append({"field": "document_data", "message": "must be an object"})
+        else:
+            ytd_fields = ("gross_pay_per_period", "periods_elapsed", "ytd_gross")
+            has_ytd_data = any(field in document_data for field in ytd_fields)
+            if has_ytd_data and not all(field in document_data for field in ytd_fields):
+                errors.append({
+                    "field": "document_data",
+                    "message": "YTD checks require gross_pay_per_period, periods_elapsed, and ytd_gross",
+                })
+            elif has_ytd_data:
+                gross = parse_decimal(
+                    document_data["gross_pay_per_period"],
+                    "document_data.gross_pay_per_period",
+                    errors,
+                )
+                periods = parse_decimal(
+                    document_data["periods_elapsed"],
+                    "document_data.periods_elapsed",
+                    errors,
+                )
+                ytd = parse_decimal(document_data["ytd_gross"], "document_data.ytd_gross", errors)
+                if periods is not None and (periods <= 0 or periods != periods.to_integral_value()):
+                    errors.append({
+                        "field": "document_data.periods_elapsed",
+                        "message": "must be a positive whole number",
+                    })
+                if gross is not None and periods is not None and ytd is not None and periods > 0:
+                    expected_ytd = gross * periods
+                    difference = abs(ytd - expected_ytd)
+                    mismatch = (
+                        difference > 0
+                        if expected_ytd == 0
+                        else difference / expected_ytd > effective_config["ytd_tolerance"]
+                    )
+                    if mismatch:
+                        flags.append(Flag(
+                            "YTD_MISMATCH",
+                            Severity.WARN,
+                            f"Reported YTD gross ${ytd:,.2f} differs from expected ${expected_ytd:,.2f} "
+                            f"(per-period gross x periods elapsed) by more than "
+                            f"{effective_config['ytd_tolerance']:.2%}.",
+                        ))
+
+            if "w2_box_1" in document_data and "annualized_income" in document_data:
+                w2_box_1 = parse_decimal(
+                    document_data["w2_box_1"],
+                    "document_data.w2_box_1",
+                    errors,
+                )
+                annualized = parse_decimal(
+                    document_data["annualized_income"],
+                    "document_data.annualized_income",
+                    errors,
+                )
+                if w2_box_1 is not None and annualized is not None:
+                    difference = abs(w2_box_1 - annualized)
+                    mismatch = (
+                        difference > 0
+                        if annualized == 0
+                        else difference / annualized > effective_config["ytd_tolerance"]
+                    )
+                    if mismatch:
+                        flags.append(Flag(
+                            "W2_ANNUAL_MISMATCH",
+                            Severity.WARN,
+                            f"W-2 Box 1 wages ${w2_box_1:,.2f} differ from annualized pay "
+                            f"${annualized:,.2f} by more than "
+                            f"{effective_config['ytd_tolerance']:.2%}.",
+                        ))
+    if errors:
+        raise ValidationFailed(errors)
+
+    threshold = effective_config["dti_threshold"]
     dti, dti_flags = calculate_dti(total_debt, total_unrounded, threshold)
     flags.extend(dti_flags)
 
@@ -187,6 +325,19 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
         "Overtime, bonus, and commission with two annual history values use their 24-month average; one year is divided by 12, and no history uses the stated amount and frequency.",
         "When the most recent variable-income year is lower than the prior year, only the most recent year is used, divided by 12.",
     ]
+    audit_trail = {
+        "input": _json_safe(applicant),
+        "config": {key: _json_safe(value) for key, value in effective_config.items()},
+        "formulas": [
+            {
+                "type": item.type,
+                "monthly_amount": str(item.monthly_amount),
+                "formula": item.formula,
+            }
+            for item in item_results
+        ],
+        "flags": [flag.to_dict() for flag in flags],
+    }
     return QualificationResult(
         items=item_results,
         total_monthly_income=total,
@@ -200,4 +351,5 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
         job_title=str(applicant_details.get("job_title", "")),
         state=str(applicant_details.get("state", "")),
         debts_listed=debts_listed,
+        audit_trail=audit_trail,
     )

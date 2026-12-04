@@ -17,7 +17,7 @@ EXAMPLE_EXPECTATIONS = {
     "dti_exactly_45.json": (set(), "OK"),
     "high_dti.json": ({"HIGH_DTI"}, "REVIEW"),
     "invalid_input.json": (set(), "INVALID"),
-    "missing_history.json": ({"UNVERIFIED_VARIABLE_INCOME"}, "REVIEW"),
+    "missing_history.json": ({"UNVERIFIED_VARIABLE_INCOME", "VARIABLE_INCOME_SHARE"}, "REVIEW"),
     "normal.json": ({"LOW_VS_P10"}, "REVIEW"),
 }
 

@@ -1,3 +1,5 @@
 pytest
 openpyxl
 jinja2
+pdfplumber
+reportlab

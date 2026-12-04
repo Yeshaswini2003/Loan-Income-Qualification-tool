@@ -77,6 +77,7 @@ class QualificationResult:
     job_title: str = ""
     state: str = ""
     debts_listed: bool = False
+    audit_trail: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -94,6 +95,7 @@ class QualificationResult:
                 "state": self.state,
             },
             "debts_listed": self.debts_listed,
+            "audit_trail": self.audit_trail,
         }
 
     def to_json(self) -> str:
