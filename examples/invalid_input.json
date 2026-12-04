@@ -1,4 +1,5 @@
 {
+  "applicant":{"name":"Invalid Input","job_title":"Data Scientist","soc_code":"15-2051","state":"Texas"},
   "income_items":[
     {"type":"base","amount":"bad","frequency":"daily"},
     {"type":"base","amount":25,"frequency":"hourly"}

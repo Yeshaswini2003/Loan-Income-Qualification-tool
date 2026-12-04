@@ -1,5 +1,5 @@
 {
-  "applicant":{"name":"Extreme Benchmark","job_title":"Chief Executive","soc_code":"11-1011","state":"California"},
+  "applicant":{"name":"Extreme Benchmark","job_title":"Chief Executives","soc_code":"11-1011","state":"California"},
   "income_items":[{"type":"base","amount":700000,"frequency":"annual"}],
   "debts":[]
 }

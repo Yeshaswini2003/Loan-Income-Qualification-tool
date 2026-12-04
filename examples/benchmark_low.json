@@ -1,5 +1,5 @@
 {
-  "applicant":{"name":"Low Benchmark","job_title":"Analyst","soc_code":"15-1252","state":"Alabama"},
+  "applicant":{"name":"Low Benchmark","job_title":"Software Developer","soc_code":"15-1252","state":"Alabama"},
   "income_items":[{"type":"base","amount":30000,"frequency":"annual"}],
   "debts":[]
 }

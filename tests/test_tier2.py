@@ -8,6 +8,20 @@ import pytest
 from income_tool import ValidationFailed, qualify
 
 
+EXAMPLE_EXPECTATIONS = {
+    "bad_test.json": (set(), "INVALID"),
+    "benchmark_extreme.json": ({"HIGH_VS_P90", "EXTREME_VS_MEDIAN"}, "REVIEW"),
+    "benchmark_high.json": ({"HIGH_VS_P90"}, "REVIEW"),
+    "benchmark_low.json": ({"LOW_VS_P10"}, "REVIEW"),
+    "declining_bonus.json": ({"DECLINING_INCOME"}, "REVIEW"),
+    "dti_exactly_45.json": (set(), "OK"),
+    "high_dti.json": ({"HIGH_DTI"}, "REVIEW"),
+    "invalid_input.json": (set(), "INVALID"),
+    "missing_history.json": ({"UNVERIFIED_VARIABLE_INCOME"}, "REVIEW"),
+    "normal.json": ({"LOW_VS_P10"}, "REVIEW"),
+}
+
+
 def base_applicant():
     return {"applicant": {"name": "Test", "job_title": "Analyst", "soc_code": "15-1252", "state": "California"}}
 
@@ -142,20 +156,26 @@ def test_no_base_pay_skips_benchmark_comparison(benchmark_csv):
     assert "No base pay to compare" in result.to_html()
 
 
-@pytest.mark.parametrize(
-    ("example_name", "expected_flags"),
-    [
-        ("declining_bonus.json", {"DECLINING_INCOME"}),
-        ("benchmark_low.json", {"LOW_VS_P10"}),
-        ("benchmark_high.json", {"HIGH_VS_P90"}),
-        ("benchmark_extreme.json", {"HIGH_VS_P90", "EXTREME_VS_MEDIAN"}),
-    ],
-)
-def test_benchmark_examples_emit_only_expected_flags(example_name, expected_flags):
-    with Path("examples", example_name).open(encoding="utf-8-sig") as handle:
-        payload = json.load(handle)
-    result = qualify(payload)
-    assert {flag.code for flag in result.flags} == expected_flags
+def test_every_example_has_exact_expected_flags_and_status():
+    example_paths = sorted(Path("examples").glob("*.json"))
+    assert {path.name for path in example_paths} == set(EXAMPLE_EXPECTATIONS)
+
+    for path in example_paths:
+        expected_flags, expected_status = EXAMPLE_EXPECTATIONS[path.name]
+        with path.open(encoding="utf-8-sig") as handle:
+            payload = json.load(handle)
+
+        try:
+            result = qualify(payload)
+        except ValidationFailed:
+            actual_flags = set()
+            actual_status = "INVALID"
+        else:
+            actual_flags = {flag.code for flag in result.flags}
+            actual_status = result.status
+
+        assert actual_flags == expected_flags, path.name
+        assert actual_status == expected_status, path.name
 
 
 @pytest.mark.parametrize("state", ["California", "CA", "  cA  ", "  cALIFORNIA  "])

@@ -1,5 +1,5 @@
 {
-  "applicant":{"name":"Declining Bonus","job_title":"Analyst","soc_code":"15-2051","state":"Texas"},
+  "applicant":{"name":"Declining Bonus","job_title":"Data Scientist","soc_code":"15-2051","state":"Texas"},
   "income_items":[
     {"type":"base","amount":100000,"frequency":"annual"},
     {"type":"bonus","amount":6000,"frequency":"annual","history":{"year_1":6000,"year_2":9000}}

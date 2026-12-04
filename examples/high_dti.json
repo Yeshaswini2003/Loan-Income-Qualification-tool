@@ -1,5 +1,5 @@
 {
-  "applicant":{"name":"High DTI","job_title":"Analyst","soc_code":"15-2051","state":"Texas"},
-  "income_items":[{"type":"base","amount":5000,"frequency":"monthly"}],
-  "debts":[{"name":"Mortgage","monthly_payment":2300}]
+  "applicant":{"name":"High DTI","job_title":"Data Scientist","soc_code":"15-2051","state":"Texas"},
+  "income_items":[{"type":"base","amount":10000,"frequency":"monthly"}],
+  "debts":[{"name":"Mortgage","monthly_payment":4600}]
 }
