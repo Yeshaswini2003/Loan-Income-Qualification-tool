@@ -181,16 +181,19 @@ class QualificationResult:
             actual = check.get("actual")
             difference = check.get("difference_percent")
             tolerance = check.get("tolerance")
+            status = check.get("status", "skipped")
+            if status == "skipped":
+                reason = check.get("reason", "Comparison data was not provided.")
+                lines.append(f"{label}: skipped - {reason}")
+                continue
             expected_text = "not available" if expected is None else f"${Decimal(str(expected)):,.2f}"
             actual_text = "not available" if actual is None else f"${Decimal(str(actual)):,.2f}"
             difference_text = "not available" if difference is None else f"{Decimal(str(difference)):.2f}%"
             tolerance_text = "not available" if tolerance is None else f"{Decimal(str(tolerance)):.2%}"
             line = (
-                f"{label}: {check.get('status', 'skipped')}; expected {expected_text}; "
+                f"{label}: {status}; expected {expected_text}; "
                 f"actual {actual_text}; difference {difference_text}; tolerance {tolerance_text}."
             )
-            if check.get("status") == "skipped" and check.get("reason"):
-                line += f" Reason: {check['reason']}"
             lines.append(line)
         return lines
 

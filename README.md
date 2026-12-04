@@ -107,7 +107,7 @@ python -m pytest -q
 .\scripts\run_examples.ps1
 ```
 
-The example runner expects validation failures for the intentionally invalid JSON examples and continues through all examples.
+The example runner expects a validation failure for the intentionally invalid JSON example and continues through all examples.
 
 Additional demonstrations are `examples\rental_haircut.json` (75% rental income), `examples\variable_income_share.json` (`VARIABLE_INCOME_SHARE`), and `examples\hourly_ot_no_history.json` (`HOURLY_OT_NO_HISTORY`, alongside unverified variable income). The example test asserts exact flag codes and status for every JSON example.
 

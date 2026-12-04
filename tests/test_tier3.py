@@ -92,8 +92,10 @@ def test_w2_alone_does_not_compare_against_a_missing_annualization():
     assert result.cross_checks["ytd"]["status"] == "skipped"
     assert result.cross_checks["w2"]["status"] == "skipped"
     assert result.cross_checks["w2"]["reason"]
-    assert "W-2: skipped;" in result.to_text()
-    assert "Reason: W-2 Box 1 or annualized pay was not provided." in result.to_html()
+    assert "YTD: skipped - Paystub YTD data was not provided." in result.to_text()
+    assert "YTD: skipped - Paystub YTD data was not provided." in result.to_html()
+    assert "W-2: skipped - W-2 Box 1 or annualized pay was not provided." in result.to_text()
+    assert "W-2: skipped - W-2 Box 1 or annualized pay was not provided." in result.to_html()
 
 
 def test_ytd_mismatch_flagged_above_five_percent():
@@ -180,6 +182,11 @@ def test_rental_haircut_is_applied_and_recorded_in_audit_json():
     assert "0.75 rental haircut" in result.items[0].formula
 
     audit = json.loads(result.to_json())["audit_trail"]
+    assumption = "Rental income is counted at 75%."
+    assert assumption in result.assumptions
+    assert assumption in result.to_text()
+    assert assumption in result.to_html()
+    assert assumption in result.to_json()
     assert audit["input"]["income_items"][0]["amount"] == "1000"
     assert audit["config"]["rental_haircut"] == "0.75"
     assert audit["formulas"][0]["formula"] == result.items[0].formula
@@ -209,6 +216,7 @@ def test_default_rental_haircut_leaves_rent_unchanged():
     )
     assert result.total_monthly_income == Decimal("1000.00")
     assert "rental haircut" not in result.items[0].formula
+    assert "Rental income is counted at 100%." in result.assumptions
 
 
 def test_variable_income_share_flag_is_strictly_above_25_percent():

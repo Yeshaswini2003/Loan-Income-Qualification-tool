@@ -9,7 +9,6 @@ from income_tool import ValidationFailed, qualify
 
 
 EXAMPLE_EXPECTATIONS = {
-    "bad_test.json": (set(), "INVALID"),
     "benchmark_extreme.json": ({"HIGH_VS_P90", "EXTREME_VS_MEDIAN"}, "REVIEW"),
     "benchmark_high.json": ({"HIGH_VS_P90"}, "REVIEW"),
     "benchmark_low.json": ({"LOW_VS_P10"}, "REVIEW"),
@@ -18,7 +17,7 @@ EXAMPLE_EXPECTATIONS = {
     "high_dti.json": ({"HIGH_DTI"}, "REVIEW"),
     "invalid_input.json": (set(), "INVALID"),
     "missing_history.json": ({"UNVERIFIED_VARIABLE_INCOME", "VARIABLE_INCOME_SHARE"}, "REVIEW"),
-    "normal.json": ({"LOW_VS_P10"}, "REVIEW"),
+    "normal.json": (set(), "OK"),
     "rental_haircut.json": (set(), "OK"),
     "variable_income_share.json": ({"VARIABLE_INCOME_SHARE"}, "REVIEW"),
     "hourly_ot_no_history.json": ({"UNVERIFIED_VARIABLE_INCOME", "HOURLY_OT_NO_HISTORY"}, "REVIEW"),
@@ -192,6 +191,22 @@ def test_rental_haircut_example_applies_75_percent_config():
     result = qualify(payload, config=payload["config"])
 
     assert result.total_monthly_income == Decimal("750.00")
+    assumption = "Rental income is counted at 75%."
+    assert assumption in result.to_dict()["assumptions"]
+    assert assumption in result.to_text()
+    assert assumption in result.to_html()
+    assert assumption in result.to_json()
+
+
+def test_normal_example_base_pay_is_between_california_percentiles():
+    with Path("examples/normal.json").open(encoding="utf-8-sig") as handle:
+        payload = json.load(handle)
+    result = qualify(payload)
+    benchmark = result.benchmark
+
+    assert Decimal(benchmark["a_pct10"]) < Decimal(benchmark["annual_base_pay"]) < Decimal(benchmark["a_pct90"])
+    assert result.flags == []
+    assert result.status == "OK"
 
 
 @pytest.mark.parametrize("state", ["California", "CA", "  cA  ", "  cALIFORNIA  "])

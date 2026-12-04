@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$invalidExamples = @("bad_test.json", "invalid_input.json")
+$invalidExamples = @("invalid_input.json")
 $failed = $false
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $python = "python"

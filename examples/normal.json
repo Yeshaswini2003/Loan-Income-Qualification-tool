@@ -1,7 +1,7 @@
 {
   "applicant": {"name":"Jane Sample","job_title":"Software Developer","soc_code":"15-1252","state":"California"},
   "income_items": [
-    {"type":"base","amount":80000,"frequency":"annual"}
+    {"type":"base","amount":180000,"frequency":"annual"}
   ],
   "debts":[{"name":"Car loan","monthly_payment":450}]
 }

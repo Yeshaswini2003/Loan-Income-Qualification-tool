@@ -364,7 +364,7 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
     status = "REVIEW" if any(flag.severity in (Severity.WARN, Severity.HIGH) for flag in flags) else "OK"
     assumptions = [
         "52 weeks per year.",
-        "Rental income is not automatically haircut (rental_haircut defaults to 1.00).",
+        f"Rental income is counted at {_decimal_text(rental_haircut * Decimal('100'))}%.",
         "Money is calculated with Decimal values and rounded once at the final displayed output.",
         "Overtime, bonus, and commission with two annual history values use their 24-month average; one year is divided by 12, and no history uses the stated amount and frequency.",
         "When the most recent variable-income year is lower than the prior year, only the most recent year is used, divided by 12.",
