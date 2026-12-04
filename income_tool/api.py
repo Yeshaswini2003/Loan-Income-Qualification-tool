@@ -4,6 +4,9 @@ from typing import Optional
 from .conversion import convert_monthly, make_formula, normalize_frequency
 from .models import Flag, ItemResult, QualificationResult, Severity, ValidationFailed
 from .validation import INCOME_TYPES, parse_decimal
+from .variable import average_variable_income
+from .dti import calculate_dti
+from .benchmark import benchmark_check
 
 
 DEFAULT_CONFIG = {
@@ -83,13 +86,32 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
             continue
 
         unrounded = convert_monthly(amount, frequency, hours)
+        try:
+            unrounded, variable_flags = average_variable_income(raw, unrounded)
+            flags.extend(variable_flags)
+        except ValueError as exc:
+            errors.append({"field": f"{prefix}.history", "message": str(exc)})
+            continue
         displayed = unrounded.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        formula = make_formula(amount, frequency, hours)
+        if item_type in {"overtime", "bonus", "commission"} and isinstance(raw.get("history"), dict):
+            history = raw["history"]
+            if "year_1" in history and "year_2" in history:
+                y1 = Decimal(str(history["year_1"]))
+                y2 = Decimal(str(history["year_2"]))
+                if y1 < y2:
+                    formula = f"${y1:,.2f}/yr / 12 months = ${displayed:,.2f}/mo"
+                else:
+                    formula = f"(${y1:,.2f} + ${y2:,.2f}) / 24 months = ${displayed:,.2f}/mo"
+            elif "year_1" in history or "year_2" in history:
+                year = Decimal(str(history.get("year_1", history.get("year_2"))))
+                formula = f"${year:,.2f}/yr / 12 months = ${displayed:,.2f}/mo"
         item_results.append(ItemResult(
             type=item_type,
             frequency=frequency,
             unrounded_monthly_amount=unrounded,
             monthly_amount=displayed,
-            formula=make_formula(amount, frequency, hours),
+            formula=formula,
         ))
 
     if errors:
@@ -97,6 +119,43 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
 
     total_unrounded = sum((item.unrounded_monthly_amount for item in item_results), Decimal("0"))
     total = total_unrounded.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    total_debt = Decimal("0")
+    debts = applicant.get("debts", [])
+    if debts is None:
+        debts = []
+    if not isinstance(debts, list):
+        errors.append({"field": "debts", "message": "must be a list"})
+    else:
+        for index, debt in enumerate(debts):
+            prefix = f"debts[{index}]"
+            if not isinstance(debt, dict):
+                errors.append({"field": prefix, "message": "must be an object"})
+                continue
+            payment = parse_decimal(debt.get("monthly_payment"), f"{prefix}.monthly_payment", errors)
+            if payment is not None:
+                if payment < 0:
+                    errors.append({"field": f"{prefix}.monthly_payment", "message": "must not be negative"})
+                else:
+                    total_debt += payment
+    if errors:
+        raise ValidationFailed(errors)
+
+    threshold = Decimal(str(effective_config["dti_threshold"]))
+    dti, dti_flags = calculate_dti(total_debt, total_unrounded, threshold)
+    flags.extend(dti_flags)
+
+    annual_base_pay = sum(
+        (item.unrounded_monthly_amount * Decimal("12") for item in item_results if item.type == "base"),
+        Decimal("0"),
+    )
+    benchmark_result, benchmark_flags = benchmark_check(
+        applicant.get("applicant", {}) if isinstance(applicant.get("applicant"), dict) else {},
+        annual_base_pay,
+        benchmarks_path or "data/benchmarks.csv",
+    )
+    flags.extend(benchmark_flags)
+
     displayed_items = sum((item.monthly_amount for item in item_results), Decimal("0"))
     rounding_note = None
     if displayed_items != total:
@@ -111,9 +170,9 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
     return QualificationResult(
         items=item_results,
         total_monthly_income=total,
-        dti=None,
+        dti=dti,
         flags=flags,
-        benchmark={"status": "unavailable", "reason": "Tier 1 does not perform benchmark checks."},
+        benchmark=benchmark_result,
         status=status,
         assumptions=assumptions,
         rounding_note=rounding_note,

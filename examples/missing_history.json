@@ -1,0 +1,5 @@
+{
+  "applicant":{"name":"Missing History","job_title":"Sales Representative","soc_code":"41-0000","state":"Florida"},
+  "income_items":[{"type":"commission","amount":3000,"frequency":"monthly"}],
+  "debts":[]
+}

@@ -1,0 +1,6 @@
+{
+  "income_items":[
+    {"type":"base","amount":"bad","frequency":"daily"},
+    {"type":"base","amount":25,"frequency":"hourly"}
+  ]
+}

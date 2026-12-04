@@ -96,12 +96,26 @@ class QualificationResult:
         ]
         if self.dti is not None:
             lines.append(f"DTI: {self.dti:.2%}")
+        else:
+            lines.append("DTI: N/A")
         for flag in self.flags:
             lines.append(f"{flag.severity.value} [{flag.code}] {flag.message}")
         lines.append("")
         lines.append("Income items:")
         for item in self.items:
             lines.append(f"- {item.type}: ${item.monthly_amount:,.2f}/mo; {item.formula}")
+        if isinstance(self.benchmark, dict):
+            lines.append("")
+            lines.append("Benchmark:")
+            if self.benchmark.get("status") == "available":
+                lines.append(
+                    f"- BLS OEWS 2025; geographic level: {self.benchmark.get('geographic_level', 'Unavailable')}"
+                )
+                lines.append(f"- 10th percentile: {self.benchmark.get('a_pct10') or 'Unavailable'}")
+                lines.append(f"- Median: {self.benchmark.get('a_median') or 'Unavailable'}")
+                lines.append(f"- 90th percentile: {self.benchmark.get('a_pct90') or 'Unavailable'}")
+            else:
+                lines.append(f"- Unavailable: {self.benchmark.get('reason', 'No benchmark data.')}")
         if self.rounding_note:
             lines.append(self.rounding_note)
         return "\n".join(lines)
