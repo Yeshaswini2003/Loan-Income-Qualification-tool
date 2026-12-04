@@ -1,8 +1,11 @@
 from decimal import Decimal
+import json
+import sys
 
 import pytest
 
 from income_tool import ValidationFailed, qualify
+from income_tool.cli import main as cli_main
 
 
 def income(item):
@@ -31,10 +34,27 @@ def test_hourly_formula_contains_real_numbers():
     assert "$4,333.33/mo" in result.items[0].formula
 
 
+def test_biweekly_formula_labels_pay_periods():
+    result = income({"type": "base", "amount": 2000, "frequency": "bi-weekly"})
+    assert "$2,000.00 x 26 pay periods / 12 months = $4,333.33/mo" in result.items[0].formula
+
+
 def test_missing_hours_rejected():
     with pytest.raises(ValidationFailed) as exc:
         income({"type": "base", "amount": 25, "frequency": "hourly"})
-    assert any(error["field"].endswith("hours_per_week") for error in exc.value.errors)
+    assert {
+        "field": "income_items[0].hours_per_week",
+        "message": "hours_per_week is required for hourly pay",
+    } in exc.value.errors
+
+
+def test_non_numeric_hours_rejected_with_numeric_message():
+    with pytest.raises(ValidationFailed) as exc:
+        income({"type": "base", "amount": 25, "frequency": "hourly", "hours_per_week": "abc"})
+    assert {
+        "field": "income_items[0].hours_per_week",
+        "message": "must be a numeric value",
+    } in exc.value.errors
 
 
 def test_zero_hours_rejected():
@@ -141,3 +161,14 @@ def test_api_direct_call_and_json_output():
 def test_type_is_case_insensitive():
     result = income({"type": "BASE", "amount": 100, "frequency": "MONTHLY"})
     assert result.items[0].type == "base"
+
+
+def test_cli_reads_utf8_bom_json(tmp_path, monkeypatch, capsys):
+    input_path = tmp_path / "bom-input.json"
+    input_path.write_text(json.dumps({
+        "income_items": [{"type": "base", "amount": 60000, "frequency": "annual"}]
+    }), encoding="utf-8-sig")
+    monkeypatch.setattr(sys, "argv", ["income-tool", "--input", str(input_path)])
+
+    assert cli_main() == 0
+    assert "$5,000.00" in capsys.readouterr().out

@@ -64,7 +64,13 @@ def qualify(applicant: dict, *, benchmarks_path: str | None = "data/benchmarks.c
 
         hours: Optional[Decimal] = None
         if frequency == "hourly":
-            hours = parse_decimal(raw.get("hours_per_week"), f"{prefix}.hours_per_week", errors)
+            if "hours_per_week" not in raw:
+                errors.append({
+                    "field": f"{prefix}.hours_per_week",
+                    "message": "hours_per_week is required for hourly pay",
+                })
+            else:
+                hours = parse_decimal(raw.get("hours_per_week"), f"{prefix}.hours_per_week", errors)
             if hours is not None:
                 if hours <= 0:
                     errors.append({"field": f"{prefix}.hours_per_week", "message": "must be greater than zero"})

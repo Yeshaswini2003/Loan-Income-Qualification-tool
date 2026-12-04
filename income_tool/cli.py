@@ -14,7 +14,7 @@ def main() -> int:
     parser.add_argument("--json", dest="json_output", help="Write result JSON")
     args = parser.parse_args()
     try:
-        data = json.loads(Path(args.input).read_text(encoding="utf-8"))
+        data = json.loads(Path(args.input).read_text(encoding="utf-8-sig"))
         result = qualify(data)
     except json.JSONDecodeError as exc:
         print(f"Invalid JSON: {exc.msg}", file=sys.stderr)

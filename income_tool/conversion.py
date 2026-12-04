@@ -53,7 +53,7 @@ def make_formula(amount: Decimal, frequency: str, hours_per_week: Optional[Decim
     if frequency == "weekly":
         return f"{format_money(amount)} x 52 wks / 12 months{result}"
     if frequency == "bi-weekly":
-        return f"{format_money(amount)} x 26 wks / 12 months{result}"
+        return f"{format_money(amount)} x 26 pay periods / 12 months{result}"
     if frequency == "semi-monthly":
         return f"{format_money(amount)} x 2{result}"
     if frequency == "monthly":
