@@ -10,7 +10,7 @@ OUTPUT_DIR = Path("examples/pdfs")
 
 def build_pdf(path: Path, title: str, rows: list[tuple[str, str]]) -> None:
     styles = getSampleStyleSheet()
-    document = SimpleDocTemplate(str(path), pagesize=letter, title=title)
+    document = SimpleDocTemplate(str(path), pagesize=letter, title=title, invariant=1)
     content = [
         Paragraph("FICTIONAL SAMPLE - NOT A REAL PERSON OR TAX DOCUMENT", styles["Title"]),
         Spacer(1, 16),
