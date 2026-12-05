@@ -374,11 +374,3 @@ python -m pytest
 ```
 
 Tests assert the expected flags and status for every JSON example. The example runner saves valid example reports under `out\examples` and recognizes the invalid example as expected.
-
-## Screenshots
-
-Add the screenshots at these paths:
-
-![Example report](docs/images/report.png)
-
-![Web page](docs/images/web-page.png)
