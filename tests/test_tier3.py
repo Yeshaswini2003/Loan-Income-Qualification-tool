@@ -262,7 +262,9 @@ def test_cli_accepts_pdf_and_writes_audit_json(tmp_path, monkeypatch, capsys):
     ])
     assert cli_main() == 0
     captured = capsys.readouterr()
-    assert captured.out == f"Report written to {html_output} (Status: OK)\n"
+    assert captured.out.startswith("Loan Income Qualification Summary\n")
+    assert "Applicant: Jane Q. Sample" in captured.out
+    assert captured.out.endswith(f"Report written to {html_output} (Status: OK)\n")
     assert "Applicant: Jane Q. Sample" in html_output.read_text(encoding="utf-8")
     audit = json.loads(output.read_text(encoding="utf-8"))
     assert audit["audit_trail"]["input"]["document_data"]["w2_box_1"] == "78000.00"
@@ -278,25 +280,61 @@ def test_cli_applies_config_from_input_json(tmp_path, monkeypatch, capsys):
 
     assert cli_main() == 0
     captured = capsys.readouterr()
-    assert captured.out == f"Report written to {html_output} (Status: OK)\n"
+    assert captured.out.startswith("Loan Income Qualification Summary\n")
+    assert captured.out.endswith(f"Report written to {html_output} (Status: OK)\n")
     html = html_output.read_text(encoding="utf-8")
     assert "$750.00/mo" in html
     assert "0.75 rental haircut" in html
 
 
-def test_cli_default_writes_html_and_only_prints_confirmation(tmp_path, monkeypatch, capsys):
+def test_cli_default_prints_summary_and_writes_html(tmp_path, monkeypatch, capsys):
     input_path = tmp_path / "input.json"
     input_path.write_text(json.dumps({
-        "income_items": [{"type": "base", "amount": "60000", "frequency": "annual"}]
+        "applicant": {
+            "name": "Jane Sample",
+            "job_title": "Software Developer",
+            "soc_code": "15-1252",
+            "state": "California",
+        },
+        "income_items": [{"type": "base", "amount": "60000", "frequency": "annual"}],
+        "debts": [{"name": "Car loan", "monthly_payment": "500"}],
     }), encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", ["income-tool", "--input", str(input_path)])
 
     assert cli_main() == 0
     captured = capsys.readouterr()
-    assert captured.out == "Report written to out\\report.html (Status: OK)\n"
-    assert "Loan Income Qualification Summary" not in captured.out
-    assert "$5,000.00/month" in (tmp_path / "out" / "report.html").read_text(encoding="utf-8")
+    html_output = tmp_path / "out" / "report.html"
+    assert captured.out.startswith("Loan Income Qualification Summary\n")
+    assert "Applicant: Jane Sample" in captured.out
+    assert "Status: OK" in captured.out
+    assert "No review needed." in captured.out
+    assert "Qualifying monthly income: $5,000.00" in captured.out
+    assert "DTI: 10.00%" in captured.out
+    assert "Income items:\n- base: $5,000.00/mo;" in captured.out
+    assert "Benchmark:" in captured.out
+    assert "Assumptions:" in captured.out
+    assert captured.out.endswith("Report written to out\\report.html (Status: OK)\n")
+    assert "$5,000.00/month" in html_output.read_text(encoding="utf-8")
+
+
+def test_cli_no_html_skips_report_and_json_still_works(tmp_path, monkeypatch, capsys):
+    input_path = tmp_path / "input.json"
+    input_path.write_text(json.dumps({
+        "income_items": [{"type": "base", "amount": "60000", "frequency": "annual"}]
+    }), encoding="utf-8")
+    json_output = tmp_path / "audit.json"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", [
+        "income-tool", "--input", str(input_path), "--no-html", "--json", str(json_output),
+    ])
+
+    assert cli_main() == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith("Loan Income Qualification Summary\n")
+    assert "Report written to" not in captured.out
+    assert not (tmp_path / "out" / "report.html").exists()
+    assert json.loads(json_output.read_text(encoding="utf-8"))["total_monthly_income"] == "5000.00"
 
 
 @pytest.mark.parametrize("output_option", ["--html", "--json"])
@@ -487,7 +525,8 @@ def test_pdf_failure_can_fall_back_to_manual_json(tmp_path, monkeypatch, capsys)
     assert cli_main() == 0
     captured = capsys.readouterr()
     assert "Falling back to manual input" in captured.err
-    assert captured.out == f"Report written to {html_output} (Status: OK)\n"
+    assert captured.out.startswith("Loan Income Qualification Summary\n")
+    assert captured.out.endswith(f"Report written to {html_output} (Status: OK)\n")
     assert "$5,000.00" in html_output.read_text(encoding="utf-8")
     assert "Traceback" not in captured.err
 

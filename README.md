@@ -11,20 +11,145 @@ python -m pip install -r requirements.txt
 
 ## Run the calculator
 
-The CLI always writes an HTML report. By default it saves to `out\report.html` and prints a short status confirmation:
+By default, the CLI prints the plain-text summary and writes an HTML report to `out\report.html`. The final terminal line confirms the HTML path:
 
 ```powershell
 python -m income_tool.cli --input examples\normal.json
-Start-Process .\out\report.html
 ```
 
-Choose another HTML path with `--html`; optionally write audit/data JSON with `--json`:
+Actual output:
+
+```text
+Loan Income Qualification Summary
+Applicant: Jane Sample
+Job: Software Developer
+State: California
+Status: OK
+No review needed.
+Qualifying monthly income: $15,000.00
+DTI: 3.00%
+
+Income items:
+- base: $15,000.00/mo; $180,000.00 / 12 months = $15,000.00/mo
+
+Benchmark: Software Developers - California
+- Applicant annual base pay: $180,000.00
+- Relative to percentiles: above 10th percentile ($105,060); above median ($174,410); below 90th percentile ($272,670).
+- Source: BLS OEWS 2025; geographic level: State.
+
+Cross-checks:
+- YTD: skipped - Paystub YTD data was not provided.
+- W-2: skipped - W-2 Box 1 or annualized pay was not provided.
+
+Assumptions:
+- 52 weeks per year.
+- Rental income is counted at 100%.
+- Money is calculated with Decimal values and rounded once at the final displayed output.
+- Overtime, bonus, and commission with two annual history values use their 24-month average; one year is divided by 12, and no history uses the stated amount and frequency.
+- When the most recent variable-income year is lower than the prior year, only the most recent year is used, divided by 12.
+Report written to out\report.html (Status: OK)
+```
+
+Run `--help` for all options. `--html PATH` chooses another HTML path, `--json PATH` writes audit/data JSON, and `--no-html` skips HTML output while retaining the terminal summary. `--html` and `--no-html` cannot be used together.
+
+```powershell
+python -m income_tool.cli --help
+```
+
+Actual output:
+
+```text
+usage: cli.py [-h] [--input INPUT] [--pdf PDF] [--html HTML | --no-html]
+              [--json JSON_OUTPUT]
+
+Loan Income Qualification Tool
+
+options:
+  -h, --help          show this help message and exit
+  --input INPUT       Path to input JSON (also used as PDF extraction
+                      fallback)
+  --pdf PDF           Paystub or W-2 PDF; repeat to pair both documents
+  --html HTML         HTML report path (default: out/report.html)
+  --no-html           Skip writing the HTML report
+  --json JSON_OUTPUT  Write result JSON
+```
+
+Choose a custom HTML path and write audit JSON with:
 
 ```powershell
 python -m income_tool.cli --input examples\normal.json --html out\custom.html --json out\audit.json
 ```
 
-HTML is the CLI's only report format. The Python API continues to expose `result.to_text()` for callers that need text output.
+Actual output (the summary is the same as the default run; the final path reflects `--html`):
+
+```text
+Loan Income Qualification Summary
+Applicant: Jane Sample
+Job: Software Developer
+State: California
+Status: OK
+No review needed.
+Qualifying monthly income: $15,000.00
+DTI: 3.00%
+
+Income items:
+- base: $15,000.00/mo; $180,000.00 / 12 months = $15,000.00/mo
+
+Benchmark: Software Developers - California
+- Applicant annual base pay: $180,000.00
+- Relative to percentiles: above 10th percentile ($105,060); above median ($174,410); below 90th percentile ($272,670).
+- Source: BLS OEWS 2025; geographic level: State.
+
+Cross-checks:
+- YTD: skipped - Paystub YTD data was not provided.
+- W-2: skipped - W-2 Box 1 or annualized pay was not provided.
+
+Assumptions:
+- 52 weeks per year.
+- Rental income is counted at 100%.
+- Money is calculated with Decimal values and rounded once at the final displayed output.
+- Overtime, bonus, and commission with two annual history values use their 24-month average; one year is divided by 12, and no history uses the stated amount and frequency.
+- When the most recent variable-income year is lower than the prior year, only the most recent year is used, divided by 12.
+Report written to out\custom.html (Status: OK)
+```
+
+Skip the HTML file while keeping the terminal summary:
+
+```powershell
+python -m income_tool.cli --input examples\normal.json --no-html
+```
+
+Actual output is the same summary shown above, without the final `Report written to ...` line.
+
+```text
+Loan Income Qualification Summary
+Applicant: Jane Sample
+Job: Software Developer
+State: California
+Status: OK
+No review needed.
+Qualifying monthly income: $15,000.00
+DTI: 3.00%
+
+Income items:
+- base: $15,000.00/mo; $180,000.00 / 12 months = $15,000.00/mo
+
+Benchmark: Software Developers - California
+- Applicant annual base pay: $180,000.00
+- Relative to percentiles: above 10th percentile ($105,060); above median ($174,410); below 90th percentile ($272,670).
+- Source: BLS OEWS 2025; geographic level: State.
+
+Cross-checks:
+- YTD: skipped - Paystub YTD data was not provided.
+- W-2: skipped - W-2 Box 1 or annualized pay was not provided.
+
+Assumptions:
+- 52 weeks per year.
+- Rental income is counted at 100%.
+- Money is calculated with Decimal values and rounded once at the final displayed output.
+- Overtime, bonus, and commission with two annual history values use their 24-month average; one year is divided by 12, and no history uses the stated amount and frequency.
+- When the most recent variable-income year is lower than the prior year, only the most recent year is used, divided by 12.
+```
 
 The public Python API accepts the same input structure:
 
@@ -56,14 +181,130 @@ Generate the obviously fictional sample documents, including a paystub designed 
 python scripts\make_sample_pdfs.py
 ```
 
+Actual output:
+
+```text
+Generated three fictional sample PDFs in examples\pdfs
+```
+
 The sample paystub and W-2 use Jane Q. Sample, Fictional Example Employer LLC, and placeholder SSN `000-00-0000`. They are synthetic demonstration documents, not real tax or employment records. All three PDFs explicitly print `Job Title: Data Scientist`, `SOC Code: 15-2051`, and `State: Texas`. The extractor maps those labeled values directly to the applicant fields; it does not infer or default them. Missing values cause extraction to fail with a manual-entry prompt.
 
-PDF is an input format only. The CLI extracts paystub/W-2 data and writes the result as HTML:
+PDF is an input format only. The CLI prints the text summary and writes the result as HTML. A single paystub example:
 
 ```powershell
 python -m income_tool.cli --pdf examples\pdfs\paystub_jane_sample.pdf
+```
+
+Actual output:
+
+```text
+Loan Income Qualification Summary
+Applicant: Jane Q. Sample
+Job: Data Scientist
+State: Texas
+Status: OK
+No review needed.
+Qualifying monthly income: $6,500.00
+DTI: 0.00% (no debts listed)
+
+Income items:
+- base: $6,500.00/mo; $3,000.00 x 26 pay periods / 12 months = $6,500.00/mo
+
+Benchmark: Data Scientists - Texas
+- Applicant annual base pay: $78,000.00
+- Relative to percentiles: above 10th percentile ($64,540); below median ($122,090); below 90th percentile ($170,780).
+- Source: BLS OEWS 2025; geographic level: State.
+
+Cross-checks:
+- YTD: passed; expected $36,000.00; actual $36,000.00; difference 0.00%; tolerance 5.00%.
+- W-2: skipped - W-2 Box 1 or annualized pay was not provided.
+
+Assumptions:
+- 52 weeks per year.
+- Rental income is counted at 100%.
+- Money is calculated with Decimal values and rounded once at the final displayed output.
+- Overtime, bonus, and commission with two annual history values use their 24-month average; one year is divided by 12, and no history uses the stated amount and frequency.
+- When the most recent variable-income year is lower than the prior year, only the most recent year is used, divided by 12.
+Report written to out\report.html (Status: OK)
+```
+
+Pair the paystub with the W-2 and save audit JSON:
+
+```powershell
 python -m income_tool.cli --pdf examples\pdfs\paystub_jane_sample.pdf --pdf examples\pdfs\w2_jane_sample.pdf --json out\pdf_audit.json
+```
+
+Actual output:
+
+```text
+Loan Income Qualification Summary
+Applicant: Jane Q. Sample
+Job: Data Scientist
+State: Texas
+Status: OK
+No review needed.
+Qualifying monthly income: $6,500.00
+DTI: 0.00% (no debts listed)
+
+Income items:
+- base: $6,500.00/mo; $3,000.00 x 26 pay periods / 12 months = $6,500.00/mo
+
+Benchmark: Data Scientists - Texas
+- Applicant annual base pay: $78,000.00
+- Relative to percentiles: above 10th percentile ($64,540); below median ($122,090); below 90th percentile ($170,780).
+- Source: BLS OEWS 2025; geographic level: State.
+
+Cross-checks:
+- YTD: passed; expected $36,000.00; actual $36,000.00; difference 0.00%; tolerance 5.00%.
+- W-2: passed; expected $78,000.00; actual $78,000.00; difference 0.00%; tolerance 10.00%.
+
+Assumptions:
+- 52 weeks per year.
+- Rental income is counted at 100%.
+- Money is calculated with Decimal values and rounded once at the final displayed output.
+- Overtime, bonus, and commission with two annual history values use their 24-month average; one year is divided by 12, and no history uses the stated amount and frequency.
+- When the most recent variable-income year is lower than the prior year, only the most recent year is used, divided by 12.
+Report written to out\report.html (Status: OK)
+```
+
+The mismatch test example:
+
+```powershell
 python -m income_tool.cli --pdf examples\pdfs\paystub_mismatch.pdf
+```
+
+Actual output:
+
+```text
+Loan Income Qualification Summary
+Applicant: Jane Q. Sample
+Job: Data Scientist
+State: Texas
+Status: REVIEW
+Review reason: WARN: 1 [YTD_MISMATCH]; HIGH: 0.
+Qualifying monthly income: $6,500.00
+DTI: 0.00% (no debts listed)
+WARN [YTD_MISMATCH] Reported YTD gross $28,800.00 differs from expected $36,000.00 (per-period gross x periods elapsed) by more than 5.00%.
+
+Income items:
+- base: $6,500.00/mo; $3,000.00 x 26 pay periods / 12 months = $6,500.00/mo
+
+Benchmark: Data Scientists - Texas
+- Applicant annual base pay: $78,000.00
+- Relative to percentiles: above 10th percentile ($64,540); below median ($122,090); below 90th percentile ($170,780).
+- Source: BLS OEWS 2025; geographic level: State.
+
+Cross-checks:
+- YTD: mismatch; expected $36,000.00; actual $28,800.00; difference 20.00%; tolerance 5.00%.
+- W-2: skipped - W-2 Box 1 or annualized pay was not provided.
+
+Assumptions:
+- 52 weeks per year.
+- Rental income is counted at 100%.
+- Money is calculated with Decimal values and rounded once at the final displayed output.
+- Overtime, bonus, and commission with two annual history values use their 24-month average; one year is divided by 12, and no history uses the stated amount and frequency.
+- When the most recent variable-income year is lower than the prior year, only the most recent year is used, divided by 12.
+Report written to out\report.html (Status: REVIEW)
 ```
 
 If extraction fails, the CLI prints a manual-entry prompt. Supply `--input path\to\manual.json` with `--pdf` to use that JSON as a fallback. Paystub extraction requires labeled gross pay, pay frequency, pay period number, YTD gross, employee name, job title, SOC code, and state. A pay date alone is not enough to compute expected YTD gross. Only readable, text-based PDFs are supported; scanned/image-only PDFs and unrecognized layouts need manual entry. The extracted result is written as HTML.

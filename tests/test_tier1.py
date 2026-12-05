@@ -186,5 +186,6 @@ def test_cli_reads_utf8_bom_json(tmp_path, monkeypatch, capsys):
 
     assert cli_main() == 0
     captured = capsys.readouterr()
-    assert captured.out == f"Report written to {output_path} (Status: OK)\n"
+    assert captured.out.startswith("Loan Income Qualification Summary\n")
+    assert captured.out.endswith(f"Report written to {output_path} (Status: OK)\n")
     assert "$5,000.00" in output_path.read_text(encoding="utf-8")
